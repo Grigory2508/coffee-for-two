@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { cupDiff, cupUsage, expectedCup, nextStep, stepApplies, type Cup } from '../core/assembly';
+import { cupDiff, cupUsage, expectedCup, type Cup } from '../core/assembly';
 import {
   BASES,
   BASE_ORDER,
@@ -13,8 +13,6 @@ import {
   MILKS,
   REGULARS,
   STEP_NAMES,
-  STEP_NUM,
-  STEP_ORDER,
   TEXTURES,
   TEXTURE_ORDER,
   TOPPINGS,
@@ -50,8 +48,10 @@ interface Popup {
   good: boolean;
 }
 
+/** Шаг сборки заказа: шаги рецепта и, если гость хочет, десерт последним. */
+type SeqStep = StepId | 'dessert';
 interface Timer {
-  step: StepId;
+  step: SeqStep;
   until: number;
   total: number;
 }
@@ -64,14 +64,13 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   const t0 = useRef(performance.now() - startOffset);
   const [elapsed, setElapsed] = useState(startOffset);
   const [results, setResults] = useState<Map<number, GuestResult>>(new Map());
-  // Кто у стойки и с какого момента: терпение считается только у стойки
-  const [counter, setCounter] = useState<{ i: number; since: number }[]>([]);
+  // Кто и когда подошёл к стойке. Гости не уходят: терпение влияет только на оценку и чаевые
+  const [arrivedAt, setArrivedAt] = useState<Map<number, number>>(new Map());
+  const lastArrived = useRef<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [cup, setCup] = useState<Cup>({});
-  const [step, setStep] = useState<StepId | null>('vessel');
   const [timer, setTimer] = useState<Timer | null>(null);
   const [tray, setTray] = useState<DessertId | null>(null);
-  const [panel, setPanel] = useState<'drink' | 'dessert'>('drink');
   const [stock, setStock] = useState<Record<StockId, number>>({ ...state.stock });
   const [popups, setPopups] = useState<Popup[]>([]);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -80,7 +79,6 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   const [streak, setStreak] = useState(0);
   const [coins, setCoins] = useState(0);
   const finished = useRef(false);
-  const touch = useRef<number | null>(null);
 
   const fx = slotEffects(state);
   const milks = availableMilks(state);
@@ -130,35 +128,33 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     }
   }, [elapsed]);
 
-  // Очередь и стойка
-  const arrived = plan.guests.map((g, i) => ({ g, i })).filter(({ g, i }) => g.arriveMs <= elapsed && !results.has(i));
-  const atCounter = new Set(counter.map((c) => c.i));
-  const queue = arrived.filter(({ i }) => !atCounter.has(i));
+  // Стойка: гости в порядке плана. Следующий подходит, когда у предыдущего терпение упало до 70 % или его уже обслужили
+  const order = useMemo(() => plan.guests.map((g, i) => ({ i, at: g.arriveMs })).sort((a, b) => a.at - b.at).map((x) => x.i), []);
+  const counter = order.filter((i) => arrivedAt.has(i) && !results.has(i)).map((i) => ({ i, since: arrivedAt.get(i)! }));
+  const moreComing = order.some((i) => !arrivedAt.has(i));
 
   useEffect(() => {
     if (finished.current) return;
     const next = new Map(results);
     let changed = false;
-    let ctr = counter.filter((c) => !next.has(c.i));
-    // у стойки кончилось терпение
-    for (const c of ctr) {
-      if (elapsed - c.since >= plan.guests[c.i].patienceMs) {
-        next.set(c.i, { i: c.i, outcome: 'left', waitMs: plan.guests[c.i].patienceMs });
-        changed = true;
-        setStreak(0);
-        tg.haptic('error');
+    // новый гость
+    const nextI = order.find((i) => !arrivedAt.has(i));
+    if (nextI !== undefined && elapsed < duration && counter.length < CONFIG.counterSlots) {
+      const last = lastArrived.current;
+      const since = last === null ? 0 : elapsed - arrivedAt.get(last)!;
+      const ready = last === null ? elapsed >= FIRST_GUEST_MS : since >= NEXT_GUEST_GAP_MS && (next.has(last) || since >= NEXT_GUEST_AT * plan.guests[last].patienceMs);
+      if (ready) {
+        const arr = new Map(arrivedAt);
+        arr.set(nextI, elapsed);
+        lastArrived.current = nextI;
+        setArrivedAt(arr);
       }
     }
-    ctr = ctr.filter((c) => !next.has(c.i));
-    // свободное место у стойки — подходит первый из очереди
-    for (const q of queue) {
-      if (ctr.length >= CONFIG.counterSlots) break;
-      if (next.has(q.i) || ctr.some((c) => c.i === q.i)) continue;
-      ctr.push({ i: q.i, since: elapsed });
+    if (selected === null || !counter.some((c) => c.i === selected)) {
+      const first = counter[0]?.i ?? null;
+      if (first !== selected) setSelected(first);
     }
-    if (ctr.length !== counter.length || ctr.some((c, k) => c.i !== counter[k]?.i)) setCounter(ctr);
-    if (selected === null || !ctr.some((c) => c.i === selected)) setSelected(ctr[0]?.i ?? null);
-    // конец смены: все необслуженные уходят
+    // конец смены: необслуженные уходят без напитка
     if (elapsed >= duration) {
       plan.guests.forEach((g, i) => {
         if (!next.has(i)) {
@@ -192,7 +188,16 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     window.setTimeout(() => setPopups((p) => p.filter((x) => x.id !== id)), good ? 1500 : 3200);
   }
 
-  /** Выбор на текущем шаге: записываем в чашку, запускаем таймер, переходим к следующему возможному шагу. */
+  // Шаги — только те, что нужны выбранному заказу; текущий — первый несделанный
+  const want = sel0() ? expectedCup(sel0()!) : null;
+  function sel0() {
+    return selected !== null ? plan.guests[selected] : null;
+  }
+  const seq: SeqStep[] = want ? [...wantItems(want).map((x) => x.id), ...(sel0()?.dessert ? (['dessert'] as const) : [])] : [];
+  const isDone = (st: SeqStep) => (st === 'dessert' ? !!tray : (cup as Record<string, unknown>)[st] != null && (cup as Record<string, unknown>)[st] !== false);
+  const step: SeqStep | null = want ? seq.find((st) => !isDone(st)) ?? null : null;
+
+  /** Выбор на текущем шаге: записываем в чашку, запускаем таймер (если шаг занимает время). */
   function choose(patch: Partial<Cup>, key: string, ms = 0) {
     if (finished.current || timer || !step) return;
     const nc = { ...cup, ...patch };
@@ -204,37 +209,46 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     tg.haptic('select');
     setCup(nc);
     if (ms) setTimer({ step, until: elapsed + ms, total: ms });
-    setStep(nextStep(nc, step));
     void key;
-  }
-
-  function skip() {
-    if (!step || step === 'vessel' || step === 'base' || timer) return;
-    tg.haptic('tap');
-    setStep(nextStep(cup, step));
   }
 
   function pourOut() {
     if (timer) return;
     tg.haptic('tap');
     setCup({});
-    setStep('vessel');
+    setTray(null);
   }
 
-  function goTo(s: StepId) {
-    // назад к шагу можно, только если он уже пройден и сейчас возможен (исправить выбор)
-    if (timer || !cup.vessel) return;
-    if (STEP_ORDER.indexOf(s) >= STEP_ORDER.indexOf(step ?? 'topping') && step !== null) return;
-    if (!stepApplies(s, cup)) return;
-    if (s === 'vessel' || s === 'base') return; // посуду и кофе не переделать — только вылить
-    setStep(s);
+  /** Тап по сделанному шагу в рецепте — переделать его (посуду и кофе не переделать — только вылить). */
+  function redo(st: SeqStep) {
+    if (timer || !isDone(st) || st === 'vessel' || st === 'base') return;
+    tg.haptic('tap');
+    if (st === 'dessert') return setTray(null);
+    const nc = { ...cup } as Record<string, unknown>;
+    delete nc[st];
+    if (st === 'dairy') {
+      delete nc.texture;
+      delete nc.whip;
+    }
+    setCup(nc as Cup);
+  }
+
+  /** Выбрать другого гостя можно, только если текущий заказ ещё не начат. */
+  function pick(i: number) {
+    if (i === selected) return;
+    if (cup.vessel || tray) {
+      tg.haptic('error');
+      popup(t('finishFirst'), false);
+      return;
+    }
+    setSelected(i);
   }
 
   function serve() {
-    if (finished.current || timer || !cup.base || selected === null) return;
+    if (finished.current || timer || step !== null || selected === null) return;
     const i = selected;
     const g = plan.guests[i];
-    const since = counter.find((c) => c.i === i)?.since ?? g.arriveMs;
+    const since = arrivedAt.get(i) ?? elapsed;
     const waitMs = Math.max(0, elapsed - since);
     const diff = cupDiff(cup, expectedCup(g));
     const dessertOk = (g.dessert ?? null) === tray;
@@ -247,15 +261,12 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     const next = new Map(results);
     next.set(i, { i, outcome: ok ? 'served' : 'wrong', waitMs });
     setResults(next);
-    setCounter(counter.filter((c) => c.i !== i));
     setSelected(null);
     const key = Math.random();
     setLeaving({ i, ok, key });
     window.setTimeout(() => setLeaving((l) => (l?.key === key ? null : l)), 1100);
     setCup({});
-    setStep('vessel');
     setTray(null);
-    setPanel('drink');
     if (ok) {
       tg.haptic('success');
       setStreak(streak + 1);
@@ -285,25 +296,25 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   const timeLeft = Math.max(0, duration - elapsed);
   const servedCount = [...results.values()].filter((r) => r.outcome === 'served').length;
   const sel = selected !== null ? plan.guests[selected] : null;
-  const upcoming = plan.guests.filter((g, i) => g.arriveMs > elapsed && !results.has(i)).map((g) => g.arriveMs - elapsed);
-  const nextIn = upcoming.length ? Math.min(...upcoming) : null;
   useEffect(() => {
     if (counter.length) setWipes(0);
   }, [counter.length > 0]);
   const tourOn = tour >= 0 && tour < TOUR.length && !!sel;
   useEffect(() => pause(tourOn), [tourOn]);
-  const canServe = !!cup.base && !timer && selected !== null;
+  const canServe = !!sel && step === null && !timer;
   const progress = timer ? { step: timer.step, p: 1 - Math.max(0, timer.until - elapsed) / timer.total } : null;
-  const steps = STEP_ORDER.filter((s) => s !== 'whip' || cup.dairy?.type === 'cream').filter((s) => s !== 'texture' || cup.dairy?.type !== 'cream');
 
   // ---------- панели шагов ----------
 
   function DrinkPanel() {
-    if (!step) return <div class="step-done muted small">{t('stepsOver')}</div>;
+    if (!sel) return <div class="step-done muted">{t('waitGuest')}</div>;
+    if (!step) return <div class="step-done ready-note">{t('readyToServe')}</div>;
     switch (step) {
+      case 'dessert':
+        return DessertPanel();
       case 'vessel':
         return (
-          <div class="opt-grid four">
+          <div class="opt-grid four" style={gs(VESSEL_ORDER.length, 4)}>
             {VESSEL_ORDER.map((v) => {
               const out = v === 'paper' && left('cups') <= 0;
               return (
@@ -318,7 +329,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'ice':
         return (
-          <div class="opt-grid one">
+          <div class="opt-grid one" style={gs(1, 1)}>
             <button class="opt wide" data-k="ice:true" onClick={() => choose({ ice: true }, 'ice')}>
               <Img name="act-ice" size={44} />
               <span>{t('addIce')}</span>
@@ -327,7 +338,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'base':
         return (
-          <div class="opt-grid four">
+          <div class="opt-grid four" style={gs(BASE_ORDER.length, 4)}>
             {BASE_ORDER.map((b) => {
               const open = baseOpen(b);
               const beans = left('beans') >= BASES[b].beans;
@@ -344,7 +355,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'flavor':
         return (
-          <div class="opt-grid grid4">
+          <div class="opt-grid grid4" style={gs(Math.max(1, FLAVOR_ORDER.filter((f) => menuFlavors.has(f)).length), 4)}>
             {!FLAVOR_ORDER.some((f) => menuFlavors.has(f)) && <div class="step-hint muted small">{t('noFlavorsYet')}</div>}
             {FLAVOR_ORDER.filter((f) => menuFlavors.has(f)).map((f) => {
               const open = true;
@@ -361,7 +372,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'dairy':
         return (
-          <div class="opt-grid grid4 dairy-grid">
+          <div class="opt-grid grid4 dairy-grid" style={gs(MILK_ORDER.filter((kind) => milks.includes(kind)).length * 4, 4, true)}>
             <div class="dairy-head small"><span>♨ {t('hot')}</span><span>❄ {t('cold')}</span></div>
             {MILK_ORDER.filter((kind) => milks.includes(kind)).flatMap((kind) => (['hot', 'cold'] as const).flatMap((temp) => (['milk', 'cream'] as const).map((type) => ({ kind, type, temp }) as DairyPick))).map((d: DairyPick, k) => {
               const open = true;
@@ -386,7 +397,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'texture':
         return (
-          <div class="opt-grid three">
+          <div class="opt-grid three" style={gs(TEXTURE_ORDER.length, 3)}>
             {TEXTURE_ORDER.map((x) => (
               <button class="opt" data-k={`texture:${x}`} onClick={() => choose({ texture: x }, x, fx.steamMs)}>
                 <Img name={`tex-${x}`} size={40} />
@@ -398,7 +409,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'whip':
         return (
-          <div class="opt-grid one">
+          <div class="opt-grid one" style={gs(1, 1)}>
             <button class="opt wide" data-k="whip:true" onClick={() => choose({ whip: true }, 'whip', fx.whipMs)}>
               <Img name="act-whip" size={44} />
               <span>{t('whipDrink')}</span>
@@ -407,7 +418,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'water':
         return (
-          <div class="opt-grid one">
+          <div class="opt-grid one" style={gs(1, 1)}>
             <button class="opt wide" data-k="water:true" onClick={() => choose({ water: true }, 'water', fx.waterMs)}>
               <Img name="act-water" size={44} />
               <span>{t('addWater')}</span>
@@ -417,7 +428,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'topping':
         return (
-          <div class="opt-grid four">
+          <div class="opt-grid four" style={gs(TOPPING_ORDER.length, 4)}>
             {TOPPING_ORDER.map((x) => (
               <button class="opt" data-k={`topping:${x}`} onClick={() => choose({ topping: x }, x)}>
                 <Img name={`top-${x}`} size={40} />
@@ -430,13 +441,15 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   }
 
   function DessertPanel() {
+    const shown = DESSERT_ORDER.filter((d) => (stock[`ds_${d}`] ?? 0) > 0 || sel?.dessert === d).length;
+    const cols = shown > 12 ? 5 : 4;
     return (
-      <div class="opt-grid grid4">
-        {DESSERT_ORDER.map((d) => {
+      <div class={`opt-grid ${cols === 5 ? 'grid5' : 'grid4'}`} style={gs(shown, cols)}>
+        {DESSERT_ORDER.filter((d) => (stock[`ds_${d}`] ?? 0) > 0 || sel?.dessert === d).map((d) => {
           const n = left(`ds_${d}`);
           const has = (stock[`ds_${d}`] ?? 0) > 0;
           return (
-            <button class={`opt cell ${has ? '' : 'locked'} ${tray === d ? 'on' : ''}`} data-k={`ds:${d}`} disabled={!has || (n <= 0 && tray !== d)} onClick={() => setTray(tray === d ? null : d)}>
+            <button class={`opt cell ${has ? '' : 'locked'} ${tray === d ? 'on' : ''}`} data-k={`ds:${d}`} disabled={!has || (n <= 0 && tray !== d)} onClick={() => { tg.haptic('select'); setTray(d); }}>
               <DessertIcon d={d} size={34} />
               <span>{L(DESSERTS[d].name)}</span>
               {has && <i class="opt-n">{n}</i>}
@@ -447,9 +460,6 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     );
   }
 
-  const recipeSteps = sel ? expectedCup(sel) : null;
-  // текущий шаг этому напитку не нужен — подсвечиваем «Пропустить»
-  const notNeeded = !!step && !!recipeSteps && step !== 'vessel' && step !== 'base' && !timer && !wantItems(recipeSteps).some((x) => x.id === step);
 
   return (
     <div class="shift">
@@ -494,6 +504,38 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         </button>
       </div>
 
+      {/* Стойка: фон, выбранный гость за прилавком, передняя часть прилавка поверх, реплика с заказом */}
+      <div class="shift-scene counter-scene">
+        <div class="cs-inner">
+          <img class="cs-bg" src={art('scene-counter')} alt="" draggable={false} />
+        </div>
+        {leaving && leaving.i !== selected && <img class={`cs-guest leaving ${leaving.ok ? 'ok' : 'bad'}`} key={`l${leaving.key}`} src={art(guestArt(leaving.i))} alt="" draggable={false} />}
+        {sel && selected !== null && <img class="cs-guest" key={selected} src={art(guestArt(selected))} alt="" draggable={false} />}
+        {leaving && <div class={`cs-react ${leaving.ok ? 'ok' : 'bad'}`} key={`r${leaving.key}`}>{leaving.ok ? '💖' : '😕'}</div>}
+        <div class="cs-inner">
+          <img class="cs-front" src={art('scene-counter-front')} alt="" draggable={false} />
+        </div>
+        {sel && (
+          <div class="cs-bubble">
+            {sel.regular && <span class="cs-who">★ {L(REGULARS[sel.regular].name)}</span>}
+            <span class="cs-drink">{nb(L(DRINKS[sel.order].name))}</span>
+            <span class="cs-extras">
+              {DRINKS[sel.order].recipe.dairy && sel.milk !== 'regular' && (
+                <span class="cs-chip">
+                  <MilkIcon kind={sel.milk} type={DRINKS[sel.order].recipe.dairy!.type} size={16} /> {L(MILKS[sel.milk].short)}
+                </span>
+              )}
+              {sel.dessert && (
+                <span class="cs-chip">
+                  + <DessertIcon d={sel.dessert} size={18} />
+                </span>
+              )}
+              <span class={`cs-chip to-go ${sel.takeaway ? 'away' : 'here'}`}>{sel.takeaway ? `🥤 ${t('toGoWord')}` : `☕ ${t('hereWord')}`}</span>
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* Стойка: до трёх гостей с терпением; тап — выбрать, кому собираем */}
       <div class="counter-row">
         {counter.map((c) => {
@@ -502,7 +544,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
           const ring = lft > 0.5 ? 'var(--ok)' : lft > 0.25 ? 'var(--warn)' : 'var(--bad)';
           const dairy = DRINKS[g.order].recipe.dairy;
           return (
-            <button class={`order-card ${selected === c.i ? 'on' : ''} ${lft < 0.25 ? 'angry' : ''}`} key={c.i} onClick={() => setSelected(c.i)} data-want={JSON.stringify({ ...expectedCup(g), ds: g.dessert ?? null })}>
+            <button class={`order-card ${selected === c.i ? 'on' : ''} ${lft < 0.25 ? 'angry' : ''} ${selected !== c.i && (cup.vessel || tray) ? 'locked-pick' : ''}`} key={c.i} onClick={() => pick(c.i)} data-want={JSON.stringify({ ...expectedCup(g), ds: g.dessert ?? null })}>
               <div class="guest-face" style={{ background: `conic-gradient(${ring} ${lft * 360}deg, var(--line) 0)` }}>
                 <Head i={c.i} size={36} />
               </div>
@@ -528,7 +570,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         })}
         {!counter.length && (
           <div class="order-card empty small">
-            <span class="muted">{nextIn !== null ? t('nextGuestIn', { n: Math.max(1, Math.ceil(nextIn / 1000)) }) : queue.length ? t('nextGuest') : '…'}</span>
+            <span class="muted">{moreComing ? t('nextGuest') : '…'}</span>
             <button
               class={`btn small wipe-btn ${wipes >= 3 ? 'shiny' : ''}`}
               onClick={() => {
@@ -542,88 +584,23 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         )}
       </div>
 
-      {/* Стойка: фон, выбранный гость за прилавком, передняя часть прилавка поверх, реплика с заказом */}
-      <div class="shift-scene counter-scene">
-        <div class="cs-inner">
-          <img class="cs-bg" src={art('scene-counter')} alt="" draggable={false} />
-        </div>
-        {leaving && leaving.i !== selected && <img class={`cs-guest leaving ${leaving.ok ? 'ok' : 'bad'}`} key={`l${leaving.key}`} src={art(guestArt(leaving.i))} alt="" draggable={false} />}
-        {sel && selected !== null && <img class="cs-guest" key={selected} src={art(guestArt(selected))} alt="" draggable={false} />}
-        {leaving && <div class={`cs-react ${leaving.ok ? 'ok' : 'bad'}`} key={`r${leaving.key}`}>{leaving.ok ? '💖' : '😕'}</div>}
-        <div class="cs-inner">
-          <img class="cs-front" src={art('scene-counter-front')} alt="" draggable={false} />
-        </div>
-        {queue.length > 0 && (
-          <div class="queue-strip cs-queue small">
-            {t('inQueue')}:{' '}
-            <span class="queue-heads">
-                {queue.slice(0, 8).map((q) => (
-                  <Head i={q.i} size={22} />
-                ))}
-            </span>
-            {queue.length > 8 && ` +${queue.length - 8}`}
-          </div>
-        )}
-        {sel && (
-          <div class="cs-bubble">
-            {sel.regular && <span class="cs-who">★ {L(REGULARS[sel.regular].name)}</span>}
-            <span class="cs-drink">{nb(L(DRINKS[sel.order].name))}</span>
-            <span class="cs-extras">
-              {DRINKS[sel.order].recipe.dairy && sel.milk !== 'regular' && (
-                <span class="cs-chip">
-                  <MilkIcon kind={sel.milk} type={DRINKS[sel.order].recipe.dairy!.type} size={16} /> {L(MILKS[sel.milk].short)}
-                </span>
-              )}
-              {sel.dessert && (
-                <span class="cs-chip">
-                  + <DessertIcon d={sel.dessert} size={18} />
-                </span>
-              )}
-              <span class={`cs-chip to-go ${sel.takeaway ? 'away' : 'here'}`}>{sel.takeaway ? `🥤 ${t('toGoWord')}` : `☕ ${t('hereWord')}`}</span>
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Прилавок: чашка, шаги, «Пропустить» и «Подать» */}
+      {/* Прилавок: рецепт иконками в одну строку, чашка, «Вылить» и «Подать» */}
       <div class={`counter-bar ${canServe ? 'ready' : ''}`}>
         {popups.map((p) => (
           <div class={`popup ${p.good ? 'good' : 'bad'}`} key={p.id}>
             {p.text}
           </div>
         ))}
-        <div class="cup-zone">
-          <CupView cup={cup} size={70} progress={progress} />
-          {tray && (
-            <button class="tray" onClick={() => setTray(null)} aria-label={t('removeDessert')}>
-              <DessertIcon d={tray} size={34} />
-            </button>
-          )}
-        </div>
-        <div class="steps-col">
-          <div class="step-dots">
-            {steps.map((s) => {
-              const done = s === 'vessel' ? !!cup.vessel : s === 'ice' ? !!cup.ice : s === 'base' ? !!cup.base : s === 'flavor' ? !!cup.flavor : s === 'dairy' ? !!cup.dairy : s === 'texture' ? !!cup.texture : s === 'whip' ? !!cup.whip : s === 'water' ? !!cup.water : !!cup.topping;
-              const passed = step === null || STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(step);
-              const na = !stepApplies(s, cup) && !!cup.vessel;
-              return (
-                <button class={`step-dot ${step === s ? 'now' : ''} ${done ? 'done' : passed ? 'skipped' : ''} ${na ? 'na' : ''}`} onClick={() => goTo(s)} title={L(STEP_NAMES[s])}>
-                  {STEP_NUM[s]}
-                </button>
-              );
-            })}
+        {sel && want ? <RecipeIcons want={want} dessert={sel.dessert ?? null} seq={seq} isDone={isDone} step={step} onRedo={redo} name={nb(L(DRINKS[sel.order].name))} /> : <div class="recipe-strip empty muted small">{t('waitGuest')}</div>}
+        <div class="bar-row">
+          <div class="cup-zone">
+            <CupView cup={cup} size={50} progress={progress} />
+            {tray && <DessertIcon d={tray} size={26} />}
           </div>
-          <div class="step-title">
-            {step ? `${STEP_NUM[step]}. ${L(STEP_NAMES[step])}` : t('stepsOver')}
-            {notNeeded && <span class="skip-note"> · {t('notNeededStep')}</span>}
-          </div>
-          {sel && recipeSteps && <RecipeStrip want={recipeSteps} cup={cup} step={step} name={nb(L(DRINKS[sel.order].name))} />}
+          <div class="step-title grow">{step ? (step === 'dessert' ? t('dessertWord') : L(STEP_NAMES[step])) : sel ? t('readyToServe') : ''}</div>
           <div class="counter-actions">
-            <button class="btn ghost small" disabled={!cup.vessel || !!timer} onClick={pourOut} aria-label={t('pour')}>
+            <button class="btn ghost small" disabled={(!cup.vessel && !tray) || !!timer} onClick={pourOut} aria-label={t('pour')} title={t('pour')}>
               🗑
-            </button>
-            <button class={`btn small skip-btn ${notNeeded ? 'hint' : ''}`} disabled={!step || step === 'vessel' || step === 'base' || !!timer} onClick={skip} aria-label={t('skipStep')} title={t('skipStep')}>
-              ⏭
             </button>
             <button class="btn primary serve-btn" disabled={!canServe} onClick={serve}>
               {t('serve')}
@@ -632,33 +609,9 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         </div>
       </div>
 
-      {/* Низ экрана: «Напиток» ↔ «Десерты» — свайп или стрелка */}
-      <div
-        class="bottom-panel"
-        data-step={step ?? ''}
-        data-busy={timer ? 1 : 0}
-        onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
-        onTouchEnd={(e) => {
-          if (touch.current === null) return;
-          const dx = e.changedTouches[0].clientX - touch.current;
-          touch.current = null;
-          if (dx < -50) setPanel('dessert');
-          if (dx > 50) setPanel('drink');
-        }}
-      >
-        <div class="panel-tabs">
-          <button class={`seg ${panel === 'drink' ? 'on' : ''}`} onClick={() => setPanel('drink')}>
-            ☕ {t('panelDrink')}
-          </button>
-          <button class={`seg ${panel === 'dessert' ? 'on' : ''}`} onClick={() => setPanel('dessert')}>
-            🍰 {t('panelDessert')}
-            {sel?.dessert && !tray && <span class="badge">1</span>}
-          </button>
-          <button class="seg arrow" onClick={() => setPanel(panel === 'drink' ? 'dessert' : 'drink')} aria-label="→">
-            {panel === 'drink' ? '→' : '←'}
-          </button>
-        </div>
-        <div class={`panel-body ${timer ? 'busy' : ''}`}>{panel === 'drink' ? DrinkPanel() : DessertPanel()}</div>
+      {/* Низ экрана: плитки текущего шага */}
+      <div class="bottom-panel" data-step={step ?? ''} data-busy={timer ? 1 : 0}>
+        <div class={`panel-body ${timer ? 'busy' : ''}`}>{DrinkPanel()}</div>
       </div>
     </div>
   );
@@ -680,23 +633,65 @@ function wantItems(want: Cup) {
   return items;
 }
 
-function RecipeStrip({ want, cup, step, name }: { want: Cup; cup: Cup; step: StepId | null; name: string }) {
-  const items = wantItems(want);
-  const has = (id: StepId) => (cup as Record<string, unknown>)[id] != null && (cup as Record<string, unknown>)[id] !== false;
+/** Рецепт иконками в одну строку: ингредиент → ингредиент. Сделанные — с галочкой (тап — переделать), текущий подсвечен. */
+function RecipeIcons({ want, dessert, seq, isDone, step, onRedo, name }: { want: Cup; dessert: DessertId | null; seq: SeqStep[]; isDone: (s: SeqStep) => boolean; step: SeqStep | null; onRedo: (s: SeqStep) => void; name: string }) {
+  const labels = new Map<SeqStep, string>(wantItems(want).map((x) => [x.id, x.label]));
+  if (dessert) labels.set('dessert', L(DESSERTS[dessert].name));
+  const icon = (st: SeqStep) => {
+    switch (st) {
+      case 'vessel':
+        return <Img name={`vessel-${want.vessel}`} size={30} />;
+      case 'ice':
+        return <Img name="act-ice" size={30} />;
+      case 'base':
+        return <Img name={`base-${want.base}`} size={30} />;
+      case 'flavor':
+        return <Img name={`syr-${want.flavor}`} size={30} />;
+      case 'dairy':
+        return (
+          <span class={`ri-dairy ${want.dairy!.temp}`}>
+            <MilkIcon kind={want.dairy!.kind} type={want.dairy!.type} size={28} />
+            <i>{want.dairy!.temp === 'hot' ? '♨' : '❄'}</i>
+          </span>
+        );
+      case 'texture':
+        return <Img name={`tex-${want.texture}`} size={30} />;
+      case 'whip':
+        return <Img name="act-whip" size={30} />;
+      case 'water':
+        return <Img name="act-water" size={30} />;
+      case 'topping':
+        return <Img name={`top-${want.topping}`} size={30} />;
+      case 'dessert':
+        return <DessertIcon d={dessert!} size={28} />;
+    }
+  };
   return (
-    <div class="recipe-strip" aria-label={name}>
-      {items.map((it) => (
-        <span class={`rs-step ${has(it.id) ? 'done' : ''} ${step === it.id ? 'now' : ''} ${it.id === 'dairy' && want.dairy ? want.dairy.temp : ''}`}>
-          {has(it.id) ? '✓ ' : ''}
-          {it.label}
-        </span>
+    <div class="recipe-strip recipe-icons" aria-label={name}>
+      {seq.map((st, k) => (
+        <>
+          {k > 0 && <span class="ri-arrow">›</span>}
+          <button class={`ri-step ${isDone(st) ? 'done' : ''} ${step === st ? 'now' : ''}`} onClick={() => onRedo(st)} title={labels.get(st)} aria-label={labels.get(st)}>
+            {icon(st)}
+            {isDone(st) && <b class="ri-check">✓</b>}
+          </button>
+        </>
       ))}
     </div>
   );
 }
 
+/** Сетка плиток делит всё место под прилавком: ряды сжимаются, чтобы всё влезло без прокрутки (но не выше 112 px). */
+function gs(n: number, cols: number, head = false) {
+  const rows = Math.max(1, Math.ceil(n / cols));
+  return { gridTemplateRows: `${head ? 'auto ' : ''}repeat(${rows}, minmax(0, 1fr))`, maxHeight: `${rows * 112 + (head ? 26 : 0)}px` };
+}
 
 const TOUR_MAX_MS = 45_000;
+const FIRST_GUEST_MS = 800;
+const NEXT_GUEST_GAP_MS = 1500;
+/** Следующий гость — когда у предыдущего осталось 70 % терпения (прошло 30 %). */
+const NEXT_GUEST_AT = 0.3;
 const TOUR: { sel: string; text: string }[] = [
   { sel: '.cs-bubble', text: 'tour1' },
   { sel: '.recipe-strip', text: 'tour2' },

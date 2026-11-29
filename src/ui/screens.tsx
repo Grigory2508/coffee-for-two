@@ -416,7 +416,7 @@ export function CounterTab({ onStartShift }: { onStartShift: () => void }) {
         <CafeArt levels={state.levels} />
         <div class="hero-body">
           <div class="hero-title">{t('shiftTitle')}</div>
-          <div class="muted small">{t('shiftGuestsToday', { n: guestsPerShift(state, now), s: Math.round(shiftDuration(guestsPerShift(state, now)) / 1000) })}</div>
+          <div class="muted small">{t('shiftGuestsToday', { n: guestsPerShift(state, now), m: Math.round(shiftDuration(guestsPerShift(state, now)) / 60000) })}</div>
           <AudienceChips />
           <button class="btn primary big wide" disabled={!active && (lack || !!counter || nothing)} onClick={onStartShift}>
             {active ? t('continueShift') : t('startShiftCost', { e: cost })}
