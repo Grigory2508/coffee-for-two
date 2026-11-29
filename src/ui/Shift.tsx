@@ -71,6 +71,8 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   const [cup, setCup] = useState<Cup>({});
   const [timer, setTimer] = useState<Timer | null>(null);
   const [tray, setTray] = useState<DessertId | null>(null);
+  const [page, setPage] = useState(0);
+  const swipeX = useRef<number | null>(null);
   const [stock, setStock] = useState<Record<StockId, number>>({ ...state.stock });
   const [popups, setPopups] = useState<Popup[]>([]);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -196,6 +198,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   const seq: SeqStep[] = want ? [...wantItems(want).map((x) => x.id), ...(sel0()?.dessert ? (['dessert'] as const) : [])] : [];
   const isDone = (st: SeqStep) => (st === 'dessert' ? !!tray : (cup as Record<string, unknown>)[st] != null && (cup as Record<string, unknown>)[st] !== false);
   const step: SeqStep | null = want ? seq.find((st) => !isDone(st)) ?? null : null;
+  useEffect(() => setPage(0), [step, selected]);
 
   /** Выбор на текущем шаге: записываем в чашку, запускаем таймер (если шаг занимает время). */
   function choose(patch: Partial<Cup>, key: string, ms = 0) {
@@ -355,9 +358,10 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'flavor':
         return (
-          <div class="opt-grid grid4" style={gs(Math.max(1, FLAVOR_ORDER.filter((f) => menuFlavors.has(f)).length), 4)}>
-            {!FLAVOR_ORDER.some((f) => menuFlavors.has(f)) && <div class="step-hint muted small">{t('noFlavorsYet')}</div>}
-            {FLAVOR_ORDER.filter((f) => menuFlavors.has(f)).map((f) => {
+          paged(
+            'grid4',
+            4,
+            FLAVOR_ORDER.filter((f) => menuFlavors.has(f)).map((f) => {
               const open = true;
               const n = left(`syr_${f}`);
               return (
@@ -367,19 +371,21 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
                   {!open ? <i class="opt-n">🔒</i> : n <= 5 && <i class="opt-n">{n > 0 ? n : t('outOf')}</i>}
                 </button>
               );
-            })}
-          </div>
+            }),
+          )
         );
       case 'dairy':
         return (
-          <div class="opt-grid grid4 dairy-grid" style={gs(MILK_ORDER.filter((kind) => milks.includes(kind)).length * 4, 4, true)}>
-            <div class="dairy-head small"><span>♨ {t('hot')}</span><span>❄ {t('cold')}</span></div>
-            {MILK_ORDER.filter((kind) => milks.includes(kind)).flatMap((kind) => (['hot', 'cold'] as const).flatMap((temp) => (['milk', 'cream'] as const).map((type) => ({ kind, type, temp }) as DairyPick))).map((d: DairyPick, k) => {
+          paged(
+            'grid4 dairy-grid',
+            4,
+            // только той температуры, что нужна напитку: горячее — к горячим, холодное — к холодным
+            MILK_ORDER.filter((kind) => milks.includes(kind)).flatMap((kind) => (['milk', 'cream'] as const).map((type) => ({ kind, type, temp: want?.dairy?.temp ?? 'hot' }) as DairyPick)).map((d: DairyPick) => {
               const open = true;
               const n = left(dairyStock(d.kind, d.type));
               return (
                 <button
-                  class={`opt cell ${d.temp} ${k % 4 === 2 ? 'gap-left' : ''}`}
+                  class={`opt cell ${d.temp}`}
                   data-k={`dairy:${d.kind}-${d.type}-${d.temp}`}
                   disabled={!open || n <= 0}
                   onClick={() => choose({ dairy: d }, `${d.kind}${d.type}${d.temp}`)}
@@ -392,8 +398,8 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
                   {!open ? <i class="opt-n">🔒</i> : n <= 3 && <i class="opt-n">{n > 0 ? n : t('outOf')}</i>}
                 </button>
               );
-            })}
-          </div>
+            }),
+          )
         );
       case 'texture':
         return (
@@ -428,24 +434,25 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         );
       case 'topping':
         return (
-          <div class="opt-grid four" style={gs(TOPPING_ORDER.length, 4)}>
-            {TOPPING_ORDER.map((x) => (
+          paged(
+            'four',
+            4,
+            TOPPING_ORDER.map((x) => (
               <button class="opt" data-k={`topping:${x}`} onClick={() => choose({ topping: x }, x)}>
                 <Img name={`top-${x}`} size={40} />
                 <span>{L(TOPPINGS[x].name)}</span>
               </button>
-            ))}
-          </div>
+            )),
+          )
         );
     }
   }
 
   function DessertPanel() {
-    const shown = DESSERT_ORDER.filter((d) => (stock[`ds_${d}`] ?? 0) > 0 || sel?.dessert === d).length;
-    const cols = shown > 12 ? 5 : 4;
-    return (
-      <div class={`opt-grid ${cols === 5 ? 'grid5' : 'grid4'}`} style={gs(shown, cols)}>
-        {DESSERT_ORDER.filter((d) => (stock[`ds_${d}`] ?? 0) > 0 || sel?.dessert === d).map((d) => {
+    return paged(
+      'grid4',
+      4,
+      DESSERT_ORDER.filter((d) => (stock[`ds_${d}`] ?? 0) > 0 || sel?.dessert === d).map((d) => {
           const n = left(`ds_${d}`);
           const has = (stock[`ds_${d}`] ?? 0) > 0;
           return (
@@ -455,8 +462,46 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
               {has && <i class="opt-n">{n}</i>}
             </button>
           );
-        })}
-      </div>
+        }),
+    );
+  }
+
+  /** Плитки шага: больше 8 — листаем страницами по 8 (кнопки ‹ › или свайп). */
+  function paged(cls: string, cols: number, items: preact.JSX.Element[]) {
+    if (!items.length) return <div class="step-hint muted small">{t('noFlavorsYet')}</div>;
+    const pages = Math.ceil(items.length / PAGE);
+    const pg = Math.min(page, pages - 1);
+    const shown = items.slice(pg * PAGE, pg * PAGE + PAGE);
+    return (
+      <>
+        <div
+          class={`opt-grid ${cls}`}
+          style={gs(pages > 1 ? PAGE : shown.length, cols)}
+          onTouchStart={(e) => (swipeX.current = e.touches[0].clientX)}
+          onTouchEnd={(e) => {
+            const dx = e.changedTouches[0].clientX - (swipeX.current ?? 0);
+            swipeX.current = null;
+            if (Math.abs(dx) > 40 && pages > 1) setPage(Math.max(0, Math.min(pages - 1, pg + (dx < 0 ? 1 : -1))));
+          }}
+        >
+          {shown}
+        </div>
+        {pages > 1 && (
+          <div class="pager">
+            <button class="btn small ghost pager-prev" disabled={pg === 0} onClick={() => setPage(pg - 1)} aria-label={t('pagePrev')}>
+              ‹
+            </button>
+            <span class="pager-dots">
+              {Array.from({ length: pages }, (_, k) => (
+                <i class={k === pg ? 'on' : ''} />
+              ))}
+            </span>
+            <button class="btn small ghost pager-next" disabled={pg === pages - 1} onClick={() => setPage(pg + 1)} aria-label={t('pageNext')}>
+              ›
+            </button>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -687,6 +732,7 @@ function gs(n: number, cols: number, head = false) {
   return { gridTemplateRows: `${head ? 'auto ' : ''}repeat(${rows}, minmax(0, 1fr))`, maxHeight: `${rows * 112 + (head ? 26 : 0)}px` };
 }
 
+const PAGE = 8;
 const TOUR_MAX_MS = 45_000;
 const FIRST_GUEST_MS = 800;
 const NEXT_GUEST_GAP_MS = 1500;

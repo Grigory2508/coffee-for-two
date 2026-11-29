@@ -25,6 +25,14 @@ export async function baristaStep(page) {
     dessert: want.ds,
   }[step];
   const key = step === 'dessert' ? `ds:${value}` : `${step}:${value}`;
-  await page.locator(`[data-k="${key}"]`).click({ timeout: 300 }).catch(() => {});
+  const tile = page.locator(`[data-k="${key}"]`);
+  if (!(await tile.count())) {
+    // плитка на другой странице — листаем вперёд, с последней — в начало
+    const next = page.locator('.pager-next:not([disabled])');
+    if (await next.count()) await next.click({ timeout: 300 }).catch(() => {});
+    else for (let k = 0; k < 6 && (await page.locator('.pager-prev:not([disabled])').count()); k++) await page.locator('.pager-prev').click({ timeout: 300 }).catch(() => {});
+    return 'page';
+  }
+  await tile.click({ timeout: 300 }).catch(() => {});
   return 'step';
 }

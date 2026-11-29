@@ -3016,3 +3016,9 @@ img.cat-portrait { width: 96px; height: auto; }
 .counter-row { display: flex !important; gap: 6px; }
 .counter-row .order-card { flex: 1 1 0; max-width: 50%; }
 .counter-row .order-card.empty { max-width: none; }
+/* листание плиток */
+.pager { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
+.pager .btn { width: 56px; height: 34px; padding: 0; font-size: 22px; font-weight: 900; line-height: 1; }
+.pager-dots { display: flex; gap: 6px; }
+.pager-dots i { width: 8px; height: 8px; border-radius: 50%; background: #e2cdb6; border: 2px solid var(--outline); }
+.pager-dots i.on { background: var(--butter); transform: scale(1.25); }
