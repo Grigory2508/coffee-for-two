@@ -566,7 +566,26 @@ export function ShiftResult({ summary, total, onClose, onAgain, canAgain }: { su
       </div>
       {shiftStars(summary, total) <= 1 && <div class="card advice-card">💡 {summary.wrong > summary.left ? t('adviceWrong') : t('adviceSlow')}</div>}
       {(summary.walkNoDrink ?? 0) + (summary.walkNoMilk ?? 0) > 0 && <div class="muted small center">🚶 {[summary.walkNoDrink ? t('walkNoDrink', { n: summary.walkNoDrink }) : '', summary.walkNoMilk ? t('walkNoMilk', { n: summary.walkNoMilk }) : ''].filter(Boolean).join(', ')}. {t('walkTell')}</div>}
-      {summary.salary > 0 && <div class="center">👛 {t('salaryLine', { n: summary.salary })}</div>}
+      {summary.earned > 0 && (
+        <div class="card split-card">
+          <div class="split-title">{t('splitTitle', { n: summary.earned })}</div>
+          <div class="split-row">
+            <Coin size={20} />
+            <span class="grow">{t('splitBudget')}</span>
+            <b>+{fmtNum(summary.toBudget ?? summary.earned - summary.salary * (summary.team ?? 1))}</b>
+          </div>
+          {summary.salary > 0 && (
+            <div class="split-row">
+              <WalletIcon size={20} />
+              <span class="grow">{(summary.team ?? 1) > 1 ? t('splitSalaryTeam', { n: summary.team ?? 1 }) : t('splitSalaryMe')}</span>
+              <b>
+                +{fmtNum(summary.salary)}
+                {(summary.team ?? 1) > 1 ? ` × ${summary.team}` : ''}
+              </b>
+            </div>
+          )}
+        </div>
+      )}
       {summary.happyMult && Math.abs(summary.happyMult - 1) > 0.005 && (
         <div class="muted small center">
           😊 {t('happyMultLine', { sign: summary.happyMult >= 1 ? '+' : '−', pct: Math.round(Math.abs(summary.happyMult - 1) * 100) })}

@@ -831,6 +831,9 @@ export interface ShiftSummary {
   happyMult: number;
   /** Бонус за скорость (уже внутри earned). */
   speedBonus?: number;
+  /** Сколько человек получили зарплату и сколько ушло в бюджет кофейни. */
+  team?: number;
+  toBudget?: number;
 }
 
 export function tipFor(p: Player, g: ShiftGuest, waitMs: number, cat: boolean, tipBonus = 0): number {
@@ -920,6 +923,8 @@ function resolveShift(s: CafeState, actor: PlayerId, plan: ShiftPlan, results: G
     sum.earned += sum.speedBonus;
   }
   sum.salary = payout(s, sum.earned);
+  sum.team = humans(s).length;
+  sum.toBudget = sum.earned - sum.salary * sum.team;
   sum.happyMult = happyRatingMult(plan.happy ?? 50);
   changeHappy(s, p, at, -CONFIG.shiftHappyCost);
   s.stats.earned += sum.earned;

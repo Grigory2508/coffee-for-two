@@ -3099,3 +3099,8 @@ img.cat-portrait { width: 96px; height: auto; }
 }
 /* вкладки разделов прилипают сразу под шапкой */
 .segmented { top: calc(60px + var(--safe-top) + var(--content-top)) !important; z-index: 19 !important; background: var(--paper); }
+/* итоги: куда ушли деньги смены */
+.split-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px !important; }
+.split-title { font-weight: 900; color: var(--coffee); text-align: center; }
+.split-row { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.split-row b { font-size: 16px; white-space: nowrap; }

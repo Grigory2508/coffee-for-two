@@ -45,10 +45,10 @@ export const Bolt = ({ size = 16 }: { size?: number }) => <Img name="ui-energy" 
 export const StarIcon = ({ size = 16 }: { size?: number }) => <Img name="ui-star" size={size} class="inline" />;
 
 /** Голова гостя (кружок из спрайта guest-*): постоянные — guest-<id>. */
-/** Кадр головы для каждого гостя: [размер фона %, x %, y %] — посчитано по альфе спрайтов, чтобы кепки и причёски не срезались. */
+/** Кадр головы для каждого гостя: [размер фона %, x %, y %] — квадрат по голове целиком (от макушки до шеи), посчитан по альфе спрайтов. */
 const HEAD_CROP: Record<string, [number, number, number]> = {
-  'guest-g1': [107, 59, 0], 'guest-g2': [131, 51, 0], 'guest-g3': [95, 50, 0], 'guest-g4': [159, 47, 0], 'guest-g5': [116, 62, 0], 'guest-g6': [127, 49, 0],
-  'guest-g7': [107, 100, 0], 'guest-g8': [122, 45, 0], 'guest-g9': [159, 50, 0], 'guest-mark': [119, 49, 0], 'guest-tolik': [118, 80, 0], 'guest-vera': [118, 47, 0],
+  'guest-g1': [110, 54, 0], 'guest-g2': [129, 52, 0], 'guest-g3': [119, 61, 0], 'guest-g4': [164, 47, 0], 'guest-g5': [111, 67, 0], 'guest-g6': [122, 50, 0],
+  'guest-g7': [100, 50, 0], 'guest-g8': [119, 43, 0], 'guest-g9': [145, 49, 0], 'guest-mark': [122, 49, 0], 'guest-tolik': [121, 76, 0], 'guest-vera': [98, 50, 0],
 };
 export function GuestHead({ name, size = 32 }: { name: string; size?: number }) {
   const c = HEAD_CROP[name];
