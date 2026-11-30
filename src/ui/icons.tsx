@@ -45,8 +45,14 @@ export const Bolt = ({ size = 16 }: { size?: number }) => <Img name="ui-energy" 
 export const StarIcon = ({ size = 16 }: { size?: number }) => <Img name="ui-star" size={size} class="inline" />;
 
 /** Голова гостя (кружок из спрайта guest-*): постоянные — guest-<id>. */
+/** Кадр головы для каждого гостя: [размер фона %, x %, y %] — посчитано по альфе спрайтов, чтобы кепки и причёски не срезались. */
+const HEAD_CROP: Record<string, [number, number, number]> = {
+  'guest-g1': [107, 59, 0], 'guest-g2': [131, 51, 0], 'guest-g3': [95, 50, 0], 'guest-g4': [159, 47, 0], 'guest-g5': [116, 62, 0], 'guest-g6': [127, 49, 0],
+  'guest-g7': [107, 100, 0], 'guest-g8': [122, 45, 0], 'guest-g9': [159, 50, 0], 'guest-mark': [119, 49, 0], 'guest-tolik': [118, 80, 0], 'guest-vera': [118, 47, 0],
+};
 export function GuestHead({ name, size = 32 }: { name: string; size?: number }) {
-  return <span class="guest-head" style={{ width: `${size}px`, height: `${size}px`, backgroundImage: `url(${art(name)})` }} />;
+  const c = HEAD_CROP[name];
+  return <span class="guest-head" style={{ width: `${size}px`, height: `${size}px`, backgroundImage: `url(${art(name)})`, ...(c ? { backgroundSize: `${c[0]}% auto`, backgroundPosition: `${c[1]}% ${c[2]}%` } : {}) }} />;
 }
 
 /** Стойка (стиль cozy): фон scene-counter, кофемашина по уровню на прилавке. decor/onSlot/active — для совместимости, не используются. */

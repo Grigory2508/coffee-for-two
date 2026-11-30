@@ -31,7 +31,7 @@ import { L, nb, t } from '../i18n';
 import { now as clockNow } from '../platform/clock';
 import { tg } from '../platform/telegram';
 import { CupView } from './cup';
-import { art, DessertIcon, Img, MilkIcon } from './icons';
+import { art, DessertIcon, GuestHead, Img, MilkIcon } from './icons';
 import { useGame } from './game';
 
 // Смена: до трёх гостей у стойки (у них тикает терпение), остальные ждут в очереди без таймера.
@@ -63,23 +63,33 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   const startOffset = Math.max(0, clockNow() - plan.startedAt);
   const t0 = useRef(performance.now() - startOffset);
   const [elapsed, setElapsed] = useState(startOffset);
-  const [results, setResults] = useState<Map<number, GuestResult>>(new Map());
+  // Ход смены сохраняется в браузере: перезагрузка Mini App не обнуляет обслуженных гостей и монеты
+  const saveKey = `cft:shift:${plan.startedAt}:${plan.seed ?? ''}`;
+  const saved = useMemo(() => loadShift(saveKey), []);
+  const [results, setResults] = useState<Map<number, GuestResult>>(() => new Map(saved?.results ?? []));
   // Кто и когда подошёл к стойке. Гости не уходят: терпение влияет только на оценку и чаевые
-  const [arrivedAt, setArrivedAt] = useState<Map<number, number>>(new Map());
-  const lastArrived = useRef<number | null>(null);
+  const [arrivedAt, setArrivedAt] = useState<Map<number, number>>(() => new Map(saved?.arrivedAt ?? []));
+  const lastArrived = useRef<number | null>(saved?.lastArrived ?? null);
   const [selected, setSelected] = useState<number | null>(null);
   const [cup, setCup] = useState<Cup>({});
   const [timer, setTimer] = useState<Timer | null>(null);
   const [tray, setTray] = useState<DessertId | null>(null);
   const [page, setPage] = useState(0);
   const swipeX = useRef<number | null>(null);
-  const [stock, setStock] = useState<Record<StockId, number>>({ ...state.stock });
+  const [stock, setStock] = useState<Record<StockId, number>>(() => saved?.stock ?? { ...state.stock });
   const [popups, setPopups] = useState<Popup[]>([]);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [wipes, setWipes] = useState(0);
   const [leaving, setLeaving] = useState<{ i: number; ok: boolean; key: number } | null>(null);
-  const [streak, setStreak] = useState(0);
-  const [coins, setCoins] = useState(0);
+  const [streak, setStreak] = useState(saved?.streak ?? 0);
+  const [coins, setCoins] = useState(saved?.coins ?? 0);
+  useEffect(() => {
+    try {
+      localStorage.setItem(saveKey, JSON.stringify({ results: [...results], arrivedAt: [...arrivedAt], lastArrived: lastArrived.current, stock, streak, coins }));
+    } catch {
+      /* без хранилища — как раньше, только в памяти */
+    }
+  }, [results, arrivedAt, stock, streak, coins]);
   const finished = useRef(false);
 
   const fx = slotEffects(state);
@@ -168,6 +178,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     if (changed) setResults(next);
     if (next.size === plan.guests.length) {
       finished.current = true;
+      clearShift(saveKey);
       window.setTimeout(() => onDone([...next.values()], 1), 600);
     }
   }, [elapsed]);
@@ -177,7 +188,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     return g.regular ? `guest-${g.regular}` : `guest-g${((plan.seed + i) % GUEST_POOL) + 1}`;
   };
   const Head = ({ i, size }: { i: number; size: number }) => (
-    <span class="guest-head" style={{ width: `${size}px`, height: `${size}px`, backgroundImage: `url(${art(guestArt(i))})` }} />
+    <GuestHead name={guestArt(i)} size={size} />
   );
 
   // Склад с учётом того, что уже в чашке и на подносе
@@ -202,7 +213,11 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
 
   /** Выбор на текущем шаге: записываем в чашку, запускаем таймер (если шаг занимает время). */
   function choose(patch: Partial<Cup>, key: string, ms = 0) {
-    if (finished.current || timer || !step) return;
+    if (timer) {
+      tg.haptic('error');
+      return;
+    }
+    if (finished.current || !step) return;
     const nc = { ...cup, ...patch };
     // смена молока на сливки и обратно сбрасывает шаги 6а/6б
     if (patch.dairy) {
@@ -224,7 +239,12 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
 
   /** Тап по сделанному шагу в рецепте — переделать его (посуду и кофе не переделать — только вылить). */
   function redo(st: SeqStep) {
-    if (timer || !isDone(st) || st === 'vessel' || st === 'base') return;
+    if (timer || !isDone(st)) return;
+    if (st === 'vessel' || st === 'base') {
+      tg.haptic('error');
+      popup(t('cantRedo'), false);
+      return;
+    }
     tg.haptic('tap');
     if (st === 'dessert') return setTray(null);
     const nc = { ...cup } as Record<string, unknown>;
@@ -247,6 +267,29 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     setSelected(i);
   }
 
+  /** Хватит ли склада на заказ гостя (с учётом уже начатого в чашке). */
+  function canMake(i: number) {
+    const g = plan.guests[i];
+    const need = cupUsage(expectedCup(g)) as Record<string, number>;
+    for (const [k, n] of Object.entries(need)) if ((stock[k as StockId] ?? 0) < n) return false;
+    if (g.dessert && (stock[`ds_${g.dessert}`] ?? 0) < 1) return false;
+    return true;
+  }
+
+  /** Продукт кончился — извиниться: гость уходит без напитка, смена не встаёт. */
+  function apologize() {
+    if (finished.current || selected === null) return;
+    const i = selected;
+    const next = new Map(results);
+    next.set(i, { i, outcome: 'left', waitMs: Math.max(0, elapsed - (arrivedAt.get(i) ?? elapsed)) });
+    setResults(next);
+    setSelected(null);
+    setCup({});
+    setTray(null);
+    tg.haptic('tap');
+    popup(t('apologized'), false);
+  }
+
   function serve() {
     if (finished.current || timer || step !== null || selected === null) return;
     const i = selected;
@@ -267,7 +310,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     setSelected(null);
     const key = Math.random();
     setLeaving({ i, ok, key });
-    window.setTimeout(() => setLeaving((l) => (l?.key === key ? null : l)), 1100);
+    window.setTimeout(() => setLeaving((l) => (l?.key === key ? null : l)), 900);
     setCup({});
     setTray(null);
     if (ok) {
@@ -279,8 +322,8 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
       tg.haptic('error');
       setStreak(0);
       const wanted = new Map(wantItems(expectedCup(g)).map((x) => [x.id, x.label]));
-      const parts = diff.map((s) => (wanted.has(s) ? `${L(STEP_NAMES[s]).toLowerCase()} — ${t('neededWord')} ${wanted.get(s)}` : `${t('extraWord')} ${L(STEP_NAMES[s]).toLowerCase()}`));
-      if (!dessertOk) parts.push(g.dessert ? `${t('dessertWord')} — ${t('neededWord')} ${L(DESSERTS[g.dessert].name)}` : `${t('extraWord')} ${t('dessertWord')}`);
+      const parts = diff.map((s) => (wanted.has(s) ? `${L(STEP_NAMES[s]).toLowerCase()}: ${wanted.get(s)!.toLowerCase()}` : `${t('extraWord')} ${L(STEP_NAMES[s]).toLowerCase()}`));
+      if (!dessertOk) parts.push(g.dessert ? `${t('dessertWord')}: ${L(DESSERTS[g.dessert].name).toLowerCase()}` : `${t('extraWord')} ${t('dessertWord')}`);
       popup(t('notLikeThat', { what: parts.join(', ') }), false);
     }
   }
@@ -289,6 +332,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     if (finished.current) return;
     setConfirmEnd(false);
     finished.current = true;
+    clearShift(saveKey);
     const next = new Map(results);
     plan.guests.forEach((g, i) => {
       if (!next.has(i)) next.set(i, { i, outcome: 'left', waitMs: g.patienceMs });
@@ -528,8 +572,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
       )}
       <div class="shift-top">
         <div class={`shift-clock ${timeLeft < 15000 ? 'low' : ''}`} aria-label={t('secLeft', { n: Math.ceil(timeLeft / 1000) })}>
-          {Math.ceil(timeLeft / 1000)}
-          <small>{t('secShort')}</small>
+          {`${Math.floor(Math.ceil(timeLeft / 1000) / 60)}:${String(Math.ceil(timeLeft / 1000) % 60).padStart(2, '0')}`}
         </div>
         {/* Прогресс-бар = расписание: пики тёплым цветом, затишья светлым, бегунок — сейчас */}
         <div class="wave-bar grow">
@@ -555,7 +598,12 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
           <img class="cs-bg" src={art('scene-counter')} alt="" draggable={false} />
         </div>
         {leaving && leaving.i !== selected && <img class={`cs-guest leaving ${leaving.ok ? 'ok' : 'bad'}`} key={`l${leaving.key}`} src={art(guestArt(leaving.i))} alt="" draggable={false} />}
-        {sel && selected !== null && <img class="cs-guest" key={selected} src={art(guestArt(selected))} alt="" draggable={false} />}
+        {sel && selected !== null && <img class={`cs-guest ${leaving && leaving.i !== selected ? 'after-leave' : ''}`} key={selected} src={art(guestArt(selected))} alt="" draggable={false} />}
+        {popups.map((p) => (
+          <div class={`scene-popup ${p.good ? 'good' : 'bad'}`} key={p.id}>
+            {p.text}
+          </div>
+        ))}
         {leaving && <div class={`cs-react ${leaving.ok ? 'ok' : 'bad'}`} key={`r${leaving.key}`}>{leaving.ok ? '💖' : '😕'}</div>}
         <div class="cs-inner">
           <img class="cs-front" src={art('scene-counter-front')} alt="" draggable={false} />
@@ -595,7 +643,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
               </div>
               <div class="order-text">
                 {g.regular && <div class="guest-name small">★ {L(REGULARS[g.regular].name)}</div>}
-                <div class="order-name">{nb(L(DRINKS[g.order].name))}</div>
+                <div class="order-name">{L(DRINKS[g.order].name)}</div>
               </div>
               <div class="order-extras">
                 {dairy && g.milk !== 'regular' && (
@@ -631,25 +679,28 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
 
       {/* Прилавок: рецепт иконками в одну строку, чашка, «Вылить» и «Подать» */}
       <div class={`counter-bar ${canServe ? 'ready' : ''}`}>
-        {popups.map((p) => (
-          <div class={`popup ${p.good ? 'good' : 'bad'}`} key={p.id}>
-            {p.text}
-          </div>
-        ))}
-        {sel && want ? <RecipeIcons want={want} dessert={sel.dessert ?? null} seq={seq} isDone={isDone} step={step} onRedo={redo} name={nb(L(DRINKS[sel.order].name))} /> : <div class="recipe-strip empty muted small">{t('waitGuest')}</div>}
+        {sel && want ? <RecipeIcons want={want} dessert={sel.dessert ?? null} seq={seq} isDone={isDone} step={step} onRedo={redo} name={nb(L(DRINKS[sel.order].name))} /> : <div class="recipe-strip empty" />}
         <div class="bar-row">
           <div class="cup-zone">
             <CupView cup={cup} size={50} progress={progress} />
             {tray && <DessertIcon d={tray} size={26} />}
           </div>
-          <div class="step-title grow">{step ? (step === 'dessert' ? t('dessertWord') : L(STEP_NAMES[step])) : sel ? t('readyToServe') : ''}</div>
+          <div class={`step-title grow ${timer ? 'pouring' : ''}`}>
+            {timer ? t('pouring', { s: Math.max(0, (timer.until - elapsed) / 1000).toFixed(1) }) : step ? stepTitle(step) : sel ? t('readyToServe') : ''}
+          </div>
           <div class="counter-actions">
             <button class="btn ghost small" disabled={(!cup.vessel && !tray) || !!timer} onClick={pourOut} aria-label={t('pour')} title={t('pour')}>
               🗑
             </button>
-            <button class="btn primary serve-btn" disabled={!canServe} onClick={serve}>
-              {t('serve')}
-            </button>
+            {sel && selected !== null && !canMake(selected) ? (
+              <button class="btn serve-btn apologize-btn" onClick={apologize}>
+                {t('apologize')}
+              </button>
+            ) : (
+              <button class="btn primary serve-btn" disabled={!canServe} onClick={serve}>
+                {t('serve')}
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -716,7 +767,7 @@ function RecipeIcons({ want, dessert, seq, isDone, step, onRedo, name }: { want:
       {seq.map((st, k) => (
         <>
           {k > 0 && <span class="ri-arrow">›</span>}
-          <button class={`ri-step ${isDone(st) ? 'done' : ''} ${step === st ? 'now' : ''}`} onClick={() => onRedo(st)} title={labels.get(st)} aria-label={labels.get(st)}>
+          <button class={`ri-step ${isDone(st) ? 'done' : ''} ${step === st ? 'now' : ''} ${isDone(st) && (st === 'vessel' || st === 'base') ? 'fixed' : ''}`} onClick={() => onRedo(st)} title={labels.get(st)} aria-label={labels.get(st)}>
             {icon(st)}
             {isDone(st) && <b class="ri-check">✓</b>}
           </button>
@@ -733,6 +784,30 @@ function gs(n: number, cols: number, head = false) {
 }
 
 const PAGE = 8;
+
+function loadShift(key: string): { results: [number, GuestResult][]; arrivedAt: [number, number][]; lastArrived: number | null; stock: Record<StockId, number>; streak: number; coins: number } | null {
+  try {
+    // сохранения других смен больше не нужны
+    for (const k of Object.keys(localStorage)) if (k.startsWith('cft:shift:') && k !== key) localStorage.removeItem(k);
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+function clearShift(key: string) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* ничего */
+  }
+}
+/** Короткие заголовки шагов для прилавка. */
+function stepTitle(st: SeqStep): string {
+  if (st === 'dessert') return t('dessertTitle');
+  if (st === 'dairy') return t('dairyTitle');
+  return L(STEP_NAMES[st]);
+}
 const TOUR_MAX_MS = 45_000;
 const FIRST_GUEST_MS = 800;
 const NEXT_GUEST_GAP_MS = 1500;

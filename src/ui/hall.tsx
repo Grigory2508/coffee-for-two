@@ -58,7 +58,7 @@ const FLOOR_ART: Partial<Record<HallSlot, FloorPlace>> = {
   table1: { x: 28, y: 61, h: [85, 88, 90] },
   table3: { x: 72, y: 61, h: [85, 88, 88] },
   table2: { x: 50, y: 91, h: [85, 88, 88] },
-  plant: { x: 91, y: 99, h: [70, 85, 110] },
+  plant: { x: 87, y: 99, h: [70, 85, 110] },
 };
 const CHANDELIER = { x: 50, k: 1.3, h: [45, 60, 75] as [number, number, number] };
 
@@ -107,8 +107,8 @@ export function HallScene({ placed, wall, floor, name, onSlot, active }: { place
           const width = p.wcm ? wallW(p.wcm) : wallW(pick(p.h ?? [60, 60, 60], tier) * ratio(it.art));
           return (
             <>
-              {(p.twin ?? [p.x]).map((x) => (
-                <img class={cls(slot)} src={art(sprite(it.art))} style={{ left: `${x}%`, bottom: `${wallH(pick(p.cm, tier))}%`, width: `${width}%`, transform: 'translateX(-50%)' }} alt="" draggable={false} onClick={tap(slot)} />
+              {(p.twin ?? [p.x]).map((x, k) => (
+                <img class={cls(slot)} src={art(sprite(it.art))} style={{ left: `${x}%`, bottom: `${wallH(pick(p.cm, tier))}%`, width: `${width}%`, transform: k === 1 ? 'translateX(-50%) scaleX(-1)' : 'translateX(-50%)' }} alt="" draggable={false} onClick={tap(slot)} />
               ))}
             </>
           );

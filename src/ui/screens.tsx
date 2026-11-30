@@ -552,7 +552,7 @@ export function ShiftResult({ summary, total, onClose, onAgain, canAgain }: { su
       <div class="big-number">+{fmtNum(summary.earned)} 🪙</div>
       <div class="earn-break">
         <span>☕ {t('earnDrinks')} <b>{fmtNum(Math.max(0, summary.earned - summary.tips - summary.pastry))}</b></span>
-        <span>✨ {t('tips')} <b>{fmtNum(summary.tips)}</b></span>
+        <span>✨ {t('earnTips')} <b>{fmtNum(summary.tips)}</b></span>
         {summary.desserts > 0 && (
           <span>
             🍰 {t('earnDesserts', { n: summary.desserts })} <b>{fmtNum(summary.pastry)}</b>
@@ -679,13 +679,35 @@ export function OfficeTab() {
 }
 
 function StockSeg() {
-  const { state, me, send, now } = useGame();
+  const { state, me, send, now, toast } = useGame();
   const [basket, setBasket] = useState<Partial<Record<StockId, number>>>({});
   const p = getPlayer(state, me.id)!;
   const disc = Math.round(Math.min(CONFIG.managerDiscountMax, level(p.managerXp) * CONFIG.managerDiscountPerLevel) * 100);
   const cost = STOCK_ORDER.reduce((sum, k) => sum + (basket[k] ?? 0) * packPrice(state, me.id, k), 0);
   const packs = STOCK_ORDER.reduce((sum, k) => sum + (basket[k] ?? 0), 0);
   const change = (k: StockId, d: number) => setBasket((b) => ({ ...b, [k]: Math.max(0, (b[k] ?? 0) + d) }));
+
+  /** «До нормы» в пределах бюджета: сначала самое срочное, по одной упаковке по кругу. */
+  function fitBudget(want: Partial<Record<StockId, number>>) {
+    const order = stockByUrgency(state).filter((k) => (want[k] ?? 0) > 0);
+    const out: Partial<Record<StockId, number>> = {};
+    let left = state.money;
+    let added = true;
+    while (added) {
+      added = false;
+      for (const k of order) {
+        const price = packPrice(state, me.id, k);
+        if ((out[k] ?? 0) < (want[k] ?? 0) && price <= left) {
+          out[k] = (out[k] ?? 0) + 1;
+          left -= price;
+          added = true;
+        }
+      }
+    }
+    if (!Object.keys(out).length && order.length) toast(t('budgetTooLow'));
+    return out;
+  }
+  const energy = vitalsNow(state, p, now).energy;
 
   async function go() {
     const r = await send({ type: 'supplyRun', items: basket });
@@ -700,7 +722,7 @@ function StockSeg() {
           <div class="card-title grow">🚚 {t('supplyTitle')}</div>
           {disc > 0 && <span class="tag">−{disc}%</span>}
         </div>
-        <button class="btn wide" onClick={() => setBasket(fillBasket(state, me.id))}>
+        <button class="btn wide" onClick={() => setBasket(fitBudget(fillBasket(state, me.id)))}>
           ✨ {t('fillToNorm')}
         </button>
       </div>
@@ -789,8 +811,9 @@ function StockSeg() {
             <div class="muted small">{t('basketPacks', { n: packs })}</div>
             <b>{fmtNum(cost)} 🪙</b>
             {state.money < cost && <div class="small danger-text">{t('lacking', { n: cost - state.money })}</div>}
+            {energy < CONFIG.managerTaskEnergy && <div class="small danger-text">{t('lackingEnergy', { n: Math.ceil(CONFIG.managerTaskEnergy - energy) })}</div>}
           </div>
-          <button class="btn primary" disabled={state.money < cost} onClick={go}>
+          <button class="btn primary" disabled={state.money < cost || energy < CONFIG.managerTaskEnergy} onClick={go}>
             {t('basketGo', { e: CONFIG.managerTaskEnergy })}
           </button>
         </div>

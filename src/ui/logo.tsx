@@ -144,6 +144,7 @@ export function BrandEditor({ name, logo, onChange }: { name: string; logo: Logo
       <div class="brand-preview">
         <LogoView logo={logo} size={88} />
         <input class="input grow" value={name} maxLength={24} placeholder={t('cafeNameLabel')} onInput={(e) => onChange((e.target as HTMLInputElement).value, logo)} />
+        <span class="char-count">{name.length}/24</span>
       </div>
       <div class="segmented">
         {(

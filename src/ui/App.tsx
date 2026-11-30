@@ -452,7 +452,8 @@ function Welcome({ onCreate, toastText }: { onCreate: (name: string, role: Role,
               <LogoView logo={logo} size={56} />
               <i>🎲</i>
             </button>
-            <input class="input grow" value={name} maxLength={24} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+            <input class="input grow" value={name} maxLength={24} placeholder={t('cafeNamePh')} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+            <span class="char-count">{name.length}/24</span>
           </div>
         )}
         {!valid && name.trim() && <div class="small danger-text">{t('err_bad_name')}</div>}
@@ -472,9 +473,12 @@ function Welcome({ onCreate, toastText }: { onCreate: (name: string, role: Role,
           ))}
         </div>
         <p class="muted small">{t('roleChooseHint')}</p>
-        <button class="btn primary big wide" disabled={!valid} onClick={() => onCreate(name.trim(), role, logo)}>
-          {t('openCafe')}
-        </button>
+        <div class="sticky-cta">
+          {!name.trim() && <div class="small muted center">{t('nameNeeded')}</div>}
+          <button class="btn primary big wide" disabled={!valid} onClick={() => onCreate(name.trim(), role, logo)}>
+            {t('openCafe')}
+          </button>
+        </div>
       </div>
       {toastText && <div class="toast">{toastText}</div>}
     </div>
