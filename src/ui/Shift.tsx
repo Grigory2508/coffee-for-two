@@ -26,7 +26,7 @@ import {
   type StockId,
 } from '../core/content';
 import { availableMilks, guestPrice, slotEffects } from '../core/engine';
-import type { GuestResult, ShiftPlan, ShiftSegment } from '../core/types';
+import type { GuestResult, ShiftPlan } from '../core/types';
 import { L, nb, t } from '../i18n';
 import { now as clockNow } from '../platform/clock';
 import { tg } from '../platform/telegram';
@@ -40,7 +40,6 @@ import { useGame } from './game';
 
 /** Случайные гости — спрайты guest-g1…g9; постоянные — guest-<id>. */
 const GUEST_POOL = 9;
-const SEG_ICON: Record<ShiftSegment['kind'], string> = { morning: '🌅', day: '☀️', lunch: '🍽', evening: '🌙' };
 
 interface Popup {
   id: number;
@@ -59,7 +58,6 @@ interface Timer {
 export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: GuestResult[], cleanliness: number) => void }) {
   const { state } = useGame();
   const duration = plan.durationMs ?? CONFIG.shiftMaxMs;
-  const segs = plan.segments ?? [];
   const startOffset = Math.max(0, clockNow() - plan.startedAt);
   const t0 = useRef(performance.now() - startOffset);
   const [elapsed, setElapsed] = useState(startOffset);
@@ -340,8 +338,6 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     onDone([...next.values()], 1);
   }
 
-  const timeLeft = Math.max(0, duration - elapsed);
-  const servedCount = [...results.values()].filter((r) => r.outcome === 'served').length;
   const sel = selected !== null ? plan.guests[selected] : null;
   useEffect(() => {
     if (counter.length) setWipes(0);
@@ -571,20 +567,14 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         </div>
       )}
       <div class="shift-top">
-        <div class={`shift-clock ${timeLeft < 15000 ? 'low' : ''}`} aria-label={t('secLeft', { n: Math.ceil(timeLeft / 1000) })}>
-          {`${Math.floor(Math.ceil(timeLeft / 1000) / 60)}:${String(Math.ceil(timeLeft / 1000) % 60).padStart(2, '0')}`}
+        {/* Смена без таймера: секундомер и прогресс по гостям; чем быстрее — тем больше бонус за скорость */}
+        <div class="shift-clock stopwatch" aria-label={t('stopwatch')}>
+          {`${Math.floor(elapsed / 60000)}:${String(Math.floor(elapsed / 1000) % 60).padStart(2, '0')}`}
         </div>
-        {/* Прогресс-бар = расписание: пики тёплым цветом, затишья светлым, бегунок — сейчас */}
-        <div class="wave-bar grow">
-          {segs.map((g) => (
-            <div class={`wave-seg ${g.density > 1 ? 'peak' : 'calm'}`} style={{ flex: g.share }} title={SEG_ICON[g.kind]} />
-          ))}
-          <div class="wave-past" style={{ width: `${Math.min(100, (elapsed / duration) * 100)}%` }} />
-          <div class="wave-runner" style={{ left: `${Math.min(100, (elapsed / duration) * 100)}%` }} />
+        <div class="guest-progress grow" aria-label={t('guestsDone', { n: results.size, m: plan.guests.length })}>
+          <div class="gp-fill" style={{ width: `${(results.size / plan.guests.length) * 100}%` }} />
+          <span>{t('guestsDone', { n: results.size, m: plan.guests.length })}</span>
         </div>
-        <span class="shift-chip">
-          ☕ {servedCount}/{plan.guests.length}
-        </span>
         <span class="shift-chip">🪙 {coins}</span>
         {streak >= 2 && <span class="shift-chip streak">🔥 ×{streak}</span>}
         <button class="shift-close" onClick={() => (results.size === plan.guests.length ? endEarly() : setConfirmEnd(true))} aria-label={t('endShift')}>

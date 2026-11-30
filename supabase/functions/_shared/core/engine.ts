@@ -829,6 +829,8 @@ export interface ShiftSummary {
   salary: number;
   /** Как счастье баристы сдвинуло оценки гостей (множитель). */
   happyMult: number;
+  /** Бонус за скорость (уже внутри earned). */
+  speedBonus?: number;
 }
 
 export function tipFor(p: Player, g: ShiftGuest, waitMs: number, cat: boolean, tipBonus = 0): number {
@@ -853,8 +855,11 @@ function resolveShift(s: CafeState, actor: PlayerId, plan: ShiftPlan, results: G
   const coop = activeToday >= 2 ? 1.2 : 1;
   const sum: ShiftSummary = {
     earned: 0, tips: 0, served: 0, wrong: 0, left: 0, points: 0, beats: [], noStock: 0, cleanliness, pastry: 0, desserts: 0,
-    walkNoDrink: plan.walkouts?.noDrink ?? 0, walkNoMilk: plan.walkouts?.noMilk ?? 0, salary: 0, happyMult: 1,
+    walkNoDrink: plan.walkouts?.noDrink ?? 0, walkNoMilk: plan.walkouts?.noMilk ?? 0, salary: 0, happyMult: 1, speedBonus: 0,
   };
+  // Бонус за скорость: смена без таймера, награда — за то, как быстро обслужены гости
+  let speedSum = 0;
+  let priceSum = 0;
   const fx = slotEffects(s);
   s.stats.guestsLost += sum.walkNoDrink + sum.walkNoMilk;
 
@@ -872,6 +877,8 @@ function resolveShift(s: CafeState, actor: PlayerId, plan: ShiftPlan, results: G
     if (outcome === 'served') {
       consume(s.stock, g);
       const tip = tipFor(p, g, wait, plan.catInCafe, plan.tipBonus ?? 0);
+      speedSum += Math.max(0, 1 - wait / g.patienceMs);
+      priceSum += DRINKS[g.order].price;
       sum.earned += guestPrice(g) + tip;
       sum.tips += tip;
       sum.served += 1;
@@ -908,6 +915,10 @@ function resolveShift(s: CafeState, actor: PlayerId, plan: ShiftPlan, results: G
     sum.points += Math.round(sat * 10 * coop);
   });
 
+  if (sum.served > 0) {
+    sum.speedBonus = Math.round(priceSum * CONFIG.speedBonusMax * (speedSum / sum.served) * (sum.served / plan.guests.length));
+    sum.earned += sum.speedBonus;
+  }
   sum.salary = payout(s, sum.earned);
   sum.happyMult = happyRatingMult(plan.happy ?? 50);
   changeHappy(s, p, at, -CONFIG.shiftHappyCost);

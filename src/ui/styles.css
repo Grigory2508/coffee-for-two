@@ -3070,3 +3070,8 @@ img.cat-portrait { width: 96px; height: auto; }
 .sticky-cta { position: sticky; bottom: 0; z-index: 5; background: linear-gradient(transparent, var(--cream) 30%); padding: 14px 0 calc(8px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; }
 .recipe-strip.empty { border: 0 !important; background: none !important; box-shadow: none !important; min-height: 44px !important; padding: 0 !important; }
 .recipe-strip.empty::before, .recipe-strip.empty::after { display: none !important; }
+/* смена без таймера: секундомер и прогресс по гостям */
+.shift-clock.stopwatch { background: var(--paper) !important; color: var(--coffee) !important; font-size: 14px !important; }
+.guest-progress { position: relative; height: 26px; border: 3px solid var(--outline); border-radius: 14px; background: var(--paper); overflow: hidden; min-width: 0; display: grid; place-items: center; }
+.guest-progress .gp-fill { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, #a9d27e 0 8px, #8fc152 8px 16px); transition: width 0.4s ease; }
+.guest-progress span { position: relative; font-size: 12px; font-weight: 900; color: var(--coffee); white-space: nowrap; }

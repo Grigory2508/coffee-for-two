@@ -77,8 +77,10 @@ export const CONFIG = {
   shiftBaseGuests: 5,
   shiftGuestCap: 15,
   shiftMsPerGuest: 7_000,
-  shiftMaxMs: 180_000,
-  shiftMinMs: 180_000,
+  shiftMaxMs: 900_000,
+  /** Бонус за скорость: доля от выручки за напитки при мгновенном обслуживании всех гостей. */
+  speedBonusMax: 0.3,
+  shiftMinMs: 900_000,
   /** Последний гость приходит не позже этой доли смены. */
   shiftLastArrival: 0.83,
   /** Сколько гостей стоит у стойки (у них тикает терпение), остальные ждут в очереди без таймера. */

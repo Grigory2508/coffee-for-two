@@ -551,8 +551,13 @@ export function ShiftResult({ summary, total, onClose, onAgain, canAgain }: { su
       </div>
       <div class="big-number">+{fmtNum(summary.earned)} 🪙</div>
       <div class="earn-break">
-        <span>☕ {t('earnDrinks')} <b>{fmtNum(Math.max(0, summary.earned - summary.tips - summary.pastry))}</b></span>
+        <span>☕ {t('earnDrinks')} <b>{fmtNum(Math.max(0, summary.earned - summary.tips - summary.pastry - (summary.speedBonus ?? 0)))}</b></span>
         <span>✨ {t('earnTips')} <b>{fmtNum(summary.tips)}</b></span>
+        {(summary.speedBonus ?? 0) > 0 && (
+          <span>
+            ⚡ {t('earnSpeed')} <b>{fmtNum(summary.speedBonus!)}</b>
+          </span>
+        )}
         {summary.desserts > 0 && (
           <span>
             🍰 {t('earnDesserts', { n: summary.desserts })} <b>{fmtNum(summary.pastry)}</b>
