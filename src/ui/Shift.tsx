@@ -31,7 +31,7 @@ import { L, nb, t } from '../i18n';
 import { now as clockNow } from '../platform/clock';
 import { tg } from '../platform/telegram';
 import { CupView } from './cup';
-import { art, DessertIcon, GuestHead, Img, MilkIcon } from './icons';
+import { art, DessertIcon, GuestHead, Img, MilkIcon, TexIcon } from './icons';
 import { useGame } from './game';
 
 // Смена: до трёх гостей у стойки (у них тикает терпение), остальные ждут в очереди без таймера.
@@ -446,7 +446,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
           <div class="opt-grid three" style={gs(TEXTURE_ORDER.length, 3)}>
             {TEXTURE_ORDER.map((x) => (
               <button class="opt" data-k={`texture:${x}`} onClick={() => choose({ texture: x }, x, fx.steamMs)}>
-                <Img name={`tex-${x}`} size={40} />
+                <TexIcon x={x} size={40} />
                 <span>{L(TEXTURES[x])}</span>
                 <i class="opt-n">{t('sec', { n: (fx.steamMs / 1000).toFixed(1) })}</i>
               </button>
@@ -741,7 +741,7 @@ function RecipeIcons({ want, dessert, seq, isDone, step, onRedo, name }: { want:
           </span>
         );
       case 'texture':
-        return <Img name={`tex-${want.texture}`} size={30} />;
+        return <TexIcon x={want.texture!} size={30} />;
       case 'whip':
         return <Img name="act-whip" size={30} />;
       case 'water':

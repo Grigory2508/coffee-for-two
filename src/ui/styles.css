@@ -3104,3 +3104,13 @@ img.cat-portrait { width: 96px; height: auto; }
 .split-title { font-weight: 900; color: var(--coffee); text-align: center; }
 .split-row { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .split-row b { font-size: 16px; white-space: nowrap; }
+/* широкая плитка (лёд, вода, сливки): иконка и подпись рядом по центру */
+.bottom-panel .opt.wide { flex-direction: row !important; justify-content: center; align-items: center; gap: 14px; }
+.bottom-panel .opt.wide > :first-child { flex: none !important; max-height: none !important; height: min(64px, 80%); width: auto; }
+.bottom-panel .opt.wide > :first-child img { height: 100%; width: auto; }
+.bottom-panel .opt.wide > span { flex: 0 1 auto; font-size: 16px; text-align: left; }
+/* значок пены на питчере */
+.tex-icon { position: relative; display: inline-grid; place-items: center; flex: none; }
+.tex-icon > img { max-width: 100%; max-height: 100%; }
+.tex-badge { position: absolute; right: -5px; bottom: -3px; filter: drop-shadow(0 1px 0 #5b3b2b33); }
+.bottom-panel .opt > .tex-icon { max-height: 55%; aspect-ratio: 1; height: auto; }

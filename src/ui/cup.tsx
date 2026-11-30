@@ -74,9 +74,9 @@ export function CupView({ cup, size = 64, glow, progress }: Props) {
           <path d={shape} />
         </clipPath>
       </defs>
-      {sh.saucer && <ellipse cx="32" cy={sh.bottom + 3} rx={cup.vessel === 'small' ? 20 : 27} ry="3.5" fill="#f3eee6" stroke="#c9b59b" stroke-width="1.2" />}
-      {sh.handle && <path d={`M${sh.r - 1} ${sh.top + 6} q${cup.vessel === 'small' ? 9 : 12} 2 ${cup.vessel === 'small' ? 7 : 10} ${cup.vessel === 'small' ? 10 : 14} q-2 7 -9 8`} fill="none" stroke="#d9c6ae" stroke-width="3.5" stroke-linecap="round" />}
-      <path d={shape} fill={cup.vessel === 'tall' ? '#eef7fb' : cup.vessel === 'paper' ? '#fbf6ee' : '#f6f3ee'} />
+      {sh.saucer && <ellipse cx="32" cy={sh.bottom + 3} rx={cup.vessel === 'small' ? 20 : 27} ry="3.5" fill={cup.vessel === 'capCup' ? '#bfe6d2' : '#f3eee6'} stroke={cup.vessel === 'capCup' ? '#6fae92' : '#c9b59b'} stroke-width="1.2" />}
+      {sh.handle && <path d={`M${sh.r - 1} ${sh.top + 6} q${cup.vessel === 'small' ? 9 : 12} 2 ${cup.vessel === 'small' ? 7 : 10} ${cup.vessel === 'small' ? 10 : 14} q-2 7 -9 8`} fill="none" stroke={cup.vessel === 'capCup' ? '#8fcfb1' : '#d9c6ae'} stroke-width="3.5" stroke-linecap="round" />}
+      <path d={shape} fill={cup.vessel === 'tall' ? '#eef7fb' : cup.vessel === 'paper' ? '#fbf6ee' : cup.vessel === 'capCup' ? '#cdebdc' : '#f6f3ee'} />
       <g clip-path={`url(#${id})`}>
         {rects.map((r) => (
           <g>

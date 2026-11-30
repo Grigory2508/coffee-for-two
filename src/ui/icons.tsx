@@ -27,7 +27,7 @@ export const DessertIcon = ({ d, size = 24 }: { d: DessertId; size?: number }) =
 export const MILK_BADGE: Record<MilkKind, { sym: string; bg: string }> = {
   regular: { sym: '🐄', bg: '#e6f0fb' },
   oat: { sym: '🌾', bg: '#f6e3bf' },
-  lactoFree: { sym: '🚫', bg: '#dff1dc' },
+  lactoFree: { sym: '🍃', bg: '#dff1dc' },
   coconut: { sym: '🥥', bg: '#efe4da' },
 };
 export const MilkIcon = ({ kind, type = 'milk', size = 24, badge = true }: { kind: MilkKind; type?: DairyType; size?: number; badge?: boolean }) => (
@@ -81,4 +81,25 @@ export const WalletIcon = ({ size = 16 }: { size?: number }) => (
 /** Рисованная иконка интерфейса (ic-*.webp); пока картинки нет — эмодзи. */
 export function UiIcon({ name, emoji, size = 22 }: { name: string; emoji: string; size?: number }) {
   return ART_RATIO[`ic-${name}`] ? <img class="ui-icon" src={art(`ic-${name}`)} width={size} height={size} alt="" draggable={false} /> : <span class="ui-emoji">{emoji}</span>;
+}
+
+/** Питчер с молоком и крупным значком пены: без пены — гладкая волна, тонкая — пара пузырьков, густая — облако. */
+export function TexIcon({ x, size = 40 }: { x: 'none' | 'thin' | 'thick'; size?: number }) {
+  const b = Math.max(16, Math.round(size * 0.62));
+  return (
+    <span class={`tex-icon tex-${x}`} style={{ width: `${size}px`, height: `${size}px` }}>
+      <Img name={`tex-${x}`} size={size} />
+      <svg class="tex-badge" width={b} height={b} viewBox="0 0 20 20" aria-hidden="true">
+        <circle cx="10" cy="10" r="9" fill={x === 'none' ? '#dfeefa' : x === 'thin' ? '#fff3c8' : '#ffe1ec'} stroke="#5b3b2b" stroke-width="1.6" />
+        {x === 'none' && <path d="M4.5 11 q2.75 -2.5 5.5 0 t5.5 0" fill="none" stroke="#3f8fc7" stroke-width="2" stroke-linecap="round" />}
+        {x === 'thin' && (
+          <g fill="#fff" stroke="#5b3b2b" stroke-width="1.1">
+            <circle cx="7.5" cy="11.5" r="2.4" />
+            <circle cx="12.5" cy="10.5" r="1.8" />
+          </g>
+        )}
+        {x === 'thick' && <path d="M5 13.5 q-2 -3.5 1.5 -4.5 q1 -3.5 4 -2.5 q3 -2 4.5 1.5 q3 0.5 1.5 5.5 z" fill="#fff" stroke="#5b3b2b" stroke-width="1.2" stroke-linejoin="round" />}
+      </svg>
+    </span>
+  );
 }
