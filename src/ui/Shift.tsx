@@ -57,6 +57,7 @@ interface Timer {
 
 export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: GuestResult[], cleanliness: number) => void }) {
   const { state } = useGame();
+  activeCups = state.cups?.active ?? {};
   const duration = plan.durationMs ?? CONFIG.shiftMaxMs;
   const startOffset = Math.max(0, clockNow() - plan.startedAt);
   const t0 = useRef(performance.now() - startOffset);
@@ -362,7 +363,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
               const out = v === 'paper' && left('cups') <= 0;
               return (
                 <button class="opt" data-k={`vessel:${v}`} disabled={out} onClick={() => choose({ vessel: v }, v)}>
-                  <Img name={`vessel-${v}`} size={40} />
+                  <Img name={`cup-${v}-${state.cups?.active[v] ?? 'solid'}`} size={40} />
                   <span>{L(VESSELS[v].name)}</span>
                   {v === 'paper' && <i class="opt-n">{out ? t('outOf') : left('cups')}</i>}
                 </button>
@@ -672,7 +673,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
         {sel && want ? <RecipeIcons want={want} dessert={sel.dessert ?? null} seq={seq} isDone={isDone} step={step} onRedo={redo} name={nb(L(DRINKS[sel.order].name))} /> : <div class="recipe-strip empty" />}
         <div class="bar-row">
           <div class="cup-zone">
-            <CupView cup={cup} size={50} progress={progress} />
+            <CupView cup={cup} size={50} progress={progress} design={cup.vessel ? state.cups?.active[cup.vessel] : undefined} />
             {tray && <DessertIcon d={tray} size={26} />}
           </div>
           <div class={`step-title grow ${timer ? 'pouring' : ''}`}>
@@ -720,13 +721,16 @@ function wantItems(want: Cup) {
 }
 
 /** Рецепт иконками в одну строку: ингредиент → ингредиент. Сделанные — с галочкой (тап — переделать), текущий подсвечен. */
+let activeCups: Partial<Record<string, string>> = {};
+const cupDesign = (v?: string) => (v && activeCups[v]) || 'solid';
+
 function RecipeIcons({ want, dessert, seq, isDone, step, onRedo, name }: { want: Cup; dessert: DessertId | null; seq: SeqStep[]; isDone: (s: SeqStep) => boolean; step: SeqStep | null; onRedo: (s: SeqStep) => void; name: string }) {
   const labels = new Map<SeqStep, string>(wantItems(want).map((x) => [x.id, x.label]));
   if (dessert) labels.set('dessert', L(DESSERTS[dessert].name));
   const icon = (st: SeqStep) => {
     switch (st) {
       case 'vessel':
-        return <Img name={`vessel-${want.vessel}`} size={30} />;
+        return <Img name={`cup-${want.vessel}-${cupDesign(want.vessel)}`} size={30} />;
       case 'ice':
         return <Img name="act-ice" size={30} />;
       case 'base':

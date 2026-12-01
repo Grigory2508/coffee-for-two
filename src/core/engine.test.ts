@@ -677,3 +677,46 @@ describe('логотип: новые элементы', () => {
     expect(cleanLogo({ shape: 0, bg: 0, fg: 6, icon: 8, text: '', frame: 1 })).toMatchObject({ icon: 8, font: 0, deco: 0 });
   });
 });
+
+describe('посуда', () => {
+  it('новая кофейня — однотонные наборы на стойке', () => {
+    const s = fresh('manager');
+    expect(s.cups.active).toEqual({ small: 'solid', capCup: 'solid', tall: 'solid', paper: 'solid' });
+    expect(s.cups.owned).toContain('capCup-solid');
+  });
+
+  it('управляющий покупает набор — он сразу на стойке; можно вернуть старый', () => {
+    let s: CafeState = { ...fresh('manager'), money: 1000 };
+    const energy = getPlayer(s, 'a')!.energy;
+    s = run(s, 'a', { type: 'buyCups', vessel: 'capCup', design: 'dots' }, T0).state;
+    expect(s.money).toBe(650);
+    expect(s.cups.active.capCup).toBe('dots');
+    expect(getPlayer(s, 'a')!.energy).toBe(energy);
+    expect(() => run(s, 'a', { type: 'buyCups', vessel: 'capCup', design: 'dots' }, T0)).toThrow('owned');
+    s = run(s, 'a', { type: 'setCups', vessel: 'capCup', design: 'solid' }, T0).state;
+    expect(s.cups.active.capCup).toBe('solid');
+    expect(() => run(s, 'a', { type: 'setCups', vessel: 'small', design: 'art' }, T0)).toThrow('bad_item');
+  });
+
+  it('бариста посуду не покупает', () => {
+    const s: CafeState = { ...fresh('barista'), money: 1000 };
+    expect(() => run(s, 'a', { type: 'buyCups', vessel: 'small', design: 'stripe' }, T0)).toThrow('wrong_role');
+  });
+
+  it('нарядная посуда добавляет чаевые за напитки в ней', () => {
+    const base = fresh('barista');
+    const plain = perfectShift(base, 'a', T0).summary!;
+    const fancy0: CafeState = { ...base, cups: { owned: [], active: { small: 'art', capCup: 'art', tall: 'art', paper: 'art' } } };
+    const plan = run(fancy0, 'a', { type: 'startShift' }, T0).shiftPlan!;
+    expect(plan.cupTip?.capCup).toBe(0.08);
+    const fancy = perfectShift(fancy0, 'a', T0).summary!;
+    expect(fancy.tips).toBeGreaterThan(plain.tips);
+  });
+
+  it('миграция старого сохранения добавляет однотонную посуду', () => {
+    const old = fresh() as Partial<CafeState>;
+    delete old.cups;
+    const m = migrate(old as CafeState);
+    expect(m.cups.active.small).toBe('solid');
+  });
+});

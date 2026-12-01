@@ -47,6 +47,24 @@ export const VESSELS: Record<Vessel, { name: L10n; ceramic: boolean }> = {
 };
 export const VESSEL_ORDER: Vessel[] = ['small', 'capCup', 'tall', 'paper'];
 
+/** Дизайн посуды: менеджер покупает наборы для каждого вида чашек, на смене ставится выбранный. */
+export type CupDesign = 'solid' | 'stripe' | 'dots' | 'art';
+export const CUP_DESIGN_ORDER: CupDesign[] = ['solid', 'stripe', 'dots', 'art'];
+/** Цена набора по виду посуды и дизайну; чаевые за напиток в такой посуде растут на tip. */
+export const CUP_DESIGNS: Record<CupDesign, { name: L10n; tip: number }> = {
+  solid: { name: { ru: 'Однотонные', en: 'Solid' }, tip: 0 },
+  stripe: { name: { ru: 'В полоску', en: 'Striped' }, tip: 0.03 },
+  dots: { name: { ru: 'В горошек', en: 'Polka dot' }, tip: 0.05 },
+  art: { name: { ru: 'С рисунком', en: 'With a picture' }, tip: 0.08 },
+};
+export const CUP_COST: Record<Vessel, Record<CupDesign, number>> = {
+  small: { solid: 0, stripe: 200, dots: 300, art: 450 },
+  capCup: { solid: 0, stripe: 250, dots: 350, art: 500 },
+  tall: { solid: 0, stripe: 250, dots: 350, art: 500 },
+  paper: { solid: 0, stripe: 150, dots: 250, art: 400 },
+};
+export const cupKey = (v: Vessel, d: CupDesign) => `${v}-${d}`;
+
 export const BASES: Record<Base, { name: L10n; beans: number }> = {
   espresso: { name: { ru: 'Эспрессо', en: 'Espresso' }, beans: 1 },
   double: { name: { ru: 'Двойной', en: 'Double' }, beans: 2 },

@@ -1,5 +1,5 @@
 import type { Cup } from '../core/assembly';
-import { FLAVORS, MILKS, TOPPINGS } from '../core/content';
+import { FLAVORS, MILKS, TOPPINGS, type CupDesign } from '../core/content';
 
 // Напиток в разрезе: посуда по шагу 1, внутри слои по шагам (кофе, вкус, молоко, пена, вода), сверху топпинг.
 
@@ -9,6 +9,8 @@ interface Props {
   glow?: boolean;
   /** Идёт таймер шага (0..1) — слой растёт. */
   progress?: { step: string; p: number } | null;
+  /** Дизайн посуды, купленный менеджером: обводка в полоску/горошек или рисунок сбоку. */
+  design?: CupDesign;
 }
 
 const W = 64;
@@ -27,7 +29,10 @@ let uid = 0;
 const COFFEE = '#4a2a17';
 const BASE_VOL = { espresso: 1, double: 1.8, ristretto: 0.6, lungo: 1.6 };
 
-export function CupView({ cup, size = 64, glow, progress }: Props) {
+const ACCENT: Record<string, string> = { small: '#ee9fb0', capCup: '#f6e7c4', tall: '#f3b98e', paper: '#8fcfb1' };
+const MOTIF: Record<string, string> = { small: '♥', capCup: '🐱', tall: '✿', paper: '🍃' };
+
+export function CupView({ cup, size = 64, glow, progress, design }: Props) {
   if (!cup.vessel) {
     return (
       <svg class="cup-section empty" viewBox={`0 0 ${W} ${H}`} width={size} height={(size * H) / W} aria-hidden="true">
@@ -98,6 +103,13 @@ export function CupView({ cup, size = 64, glow, progress }: Props) {
       {top === 'whipped' && <path d={`M${sh.l + 2} ${surface} q4 -9 10 -4 q4 -10 10 -3 q6 -9 10 0 q5 -4 ${sh.r - sh.l - 34} 4 Z`} fill="#fff" stroke="#e7dccb" stroke-width="0.8" />}
       {cup.vessel === 'paper' && <path d={`M${sh.l + 2} ${sh.top + 30} L${sh.r - 2} ${sh.top + 30} L${sh.r - 3.5} ${sh.top + 44} L${sh.l + 3.5} ${sh.top + 44} Z`} fill="#b07a4a" opacity="0.5" />}
       <path d={shape} fill="none" stroke={cup.vessel === 'paper' ? '#b9a184' : '#c9b59b'} stroke-width="1.6" />
+      {design === 'stripe' && <path d={shape} fill="none" stroke={ACCENT[cup.vessel]} stroke-width="2.6" stroke-dasharray="5 4" />}
+      {design === 'dots' && <path d={shape} fill="none" stroke={ACCENT[cup.vessel]} stroke-width="3" stroke-dasharray="0.1 5" stroke-linecap="round" />}
+      {design === 'art' && (
+        <text x={sh.br + 1} y={sh.bottom - 2} font-size="11" text-anchor="middle" fill="#d9667f">
+          {MOTIF[cup.vessel]}
+        </text>
+      )}
       {cup.vessel === 'tall' && <path d={`M${sh.l + 4} ${sh.top + 6} L${sh.bl + 3} ${sh.bottom - 8}`} stroke="#fff" stroke-width="2.5" stroke-linecap="round" opacity="0.8" />}
     </svg>
   );

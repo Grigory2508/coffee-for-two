@@ -1,6 +1,10 @@
 // Ядро игры: чистые функции без DOM и сети. Один и тот же код работает
 // в браузере (локальный режим) и на сервере (Supabase Edge Function).
 import {
+  CUP_COST,
+  CUP_DESIGNS,
+  VESSEL_ORDER,
+  cupKey,
   CONFIG,
   DECOR_BY_ID,
   WALLPAPER_BY_ID,
@@ -491,6 +495,7 @@ export function createCafe(opts: {
     menu: [...START_MENU],
     featured: [...START_MENU],
     upgrades: {},
+    cups: newCups(),
     levels: { machine: 1, fridge: 1, storage: 1, vitrine: 1 },
     dessertFresh: {},
     hall: newHall(),
@@ -806,7 +811,7 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
   }
   // С собой или здесь: постоянные гости всегда остаются (их истории — за столиком)
   for (const g of guests) g.takeaway = !g.regular && rnd() < CONFIG.takeawayShare;
-  return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: s.marketing?.tipBonus ?? 0 };
+  return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: s.marketing?.tipBonus ?? 0, cupTip: cupTips(s) };
 }
 
 export interface ShiftSummary {
@@ -879,7 +884,7 @@ function resolveShift(s: CafeState, actor: PlayerId, plan: ShiftPlan, results: G
     let sat = 0;
     if (outcome === 'served') {
       consume(s.stock, g);
-      const tip = tipFor(p, g, wait, plan.catInCafe, plan.tipBonus ?? 0);
+      const tip = tipFor(p, g, wait, plan.catInCafe, (plan.tipBonus ?? 0) + (plan.cupTip?.[DRINKS[g.order].recipe.vessel] ?? 0));
       speedSum += Math.max(0, 1 - wait / g.patienceMs);
       priceSum += DRINKS[g.order].price;
       sum.earned += guestPrice(g) + tip;
@@ -1080,7 +1085,7 @@ function holdOffice(s: CafeState, actor: PlayerId, at: number) {
   s.office = { by: actor, until: at + CONFIG.officeHoldMs };
 }
 
-const MANAGER_COMMANDS = new Set(['supplyRun', 'unlockDrink', 'toggleFeatured', 'buyUpgrade', 'upgradeSlot', 'launchMarketing']);
+const MANAGER_COMMANDS = new Set(['buyCups', 'setCups', 'supplyRun', 'unlockDrink', 'toggleFeatured', 'buyUpgrade', 'upgradeSlot', 'launchMarketing']);
 const BARISTA_COMMANDS = new Set(['startShift', 'finishShift', 'abandonShift']);
 
 export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
@@ -1334,6 +1339,27 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       p.managerXp += 15;
       markDay(p, at);
       addLog(s, at, actor, 'marketing_launched', { id: cmd.id });
+      break;
+    }
+    case 'buyCups': {
+      // Посуда — покупка, а не работа: силы не тратит
+      const cost = CUP_COST[cmd.vessel]?.[cmd.design];
+      if (cost === undefined) throw new GameError('bad_item');
+      const key = cupKey(cmd.vessel, cmd.design);
+      if (s.cups.owned.includes(key)) throw new GameError('owned');
+      requireMoney(s, cost);
+      s.money -= cost;
+      s.cups.owned.push(key);
+      s.cups.active[cmd.vessel] = cmd.design;
+      p.managerXp += 5;
+      markDay(p, at);
+      addLog(s, at, actor, 'cups_bought', { id: key });
+      break;
+    }
+    case 'setCups': {
+      if (!CUP_COST[cmd.vessel]?.[cmd.design] && cmd.design !== 'solid') throw new GameError('bad_item');
+      if (!s.cups.owned.includes(cupKey(cmd.vessel, cmd.design))) throw new GameError('bad_item');
+      s.cups.active[cmd.vessel] = cmd.design;
       break;
     }
     case 'unlockDrink': {
@@ -1788,6 +1814,26 @@ function migrateMenu(x: CafeState) {
   if (!lv.storage) lv.storage = x.upgrades?.fridge ? 2 : 1;
   if (x.upgrades?.fridge) delete x.upgrades.fridge;
   if (!x.dessertFresh) x.dessertFresh = {};
+  if (!x.cups) x.cups = newCups();
   // Старые незавершённые смены (до пошаговой сборки) не продолжаются
   for (const [id, plan] of Object.entries(x.activeShifts ?? {})) if (plan.v !== 2) delete x.activeShifts[id];
 }
+
+export function newCups(): CafeState['cups'] {
+  return {
+    owned: VESSEL_ORDER.map((v) => cupKey(v, 'solid')),
+    active: { small: 'solid', capCup: 'solid', tall: 'solid', paper: 'solid' },
+  };
+}
+
+/** Прибавка к чаевым по виду посуды — от набора, который сейчас на стойке. */
+export function cupTips(s: CafeState): Partial<Record<(typeof VESSEL_ORDER)[number], number>> {
+  const out: Partial<Record<(typeof VESSEL_ORDER)[number], number>> = {};
+  for (const v of VESSEL_ORDER) {
+    const d = s.cups?.active[v] ?? 'solid';
+    if (CUP_DESIGNS[d]?.tip) out[v] = CUP_DESIGNS[d].tip;
+  }
+  return out;
+}
+
+

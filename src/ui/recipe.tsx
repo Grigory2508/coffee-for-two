@@ -7,7 +7,7 @@ import { Img } from './icons';
 export function RecipeIcons({ drink, size = 18 }: { drink: DrinkId; size?: number }) {
   const c = expectedCup({ order: drink, milk: 'regular' });
   const items: { name: string; title: string; mark?: string }[] = [];
-  if (c.vessel) items.push({ name: `vessel-${c.vessel}`, title: L(VESSELS[c.vessel].name) });
+  if (c.vessel) items.push({ name: `cup-${c.vessel}-solid`, title: L(VESSELS[c.vessel].name) });
   if (c.ice) items.push({ name: 'act-ice', title: '❄' });
   if (c.base) items.push({ name: `base-${c.base}`, title: L(BASES[c.base].name) });
   if (c.flavor) items.push({ name: `syr-${c.flavor}`, title: L(FLAVORS[c.flavor].name) });

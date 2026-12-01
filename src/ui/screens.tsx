@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
+  CUP_COST,
+  CUP_DESIGNS,
+  CUP_DESIGN_ORDER,
+  VESSELS,
+  VESSEL_ORDER,
+  cupKey,
   CONFIG,
   DECOR,
   DRINKS,
@@ -72,7 +78,10 @@ export function Header({ onRating, onAlert, extra }: { onRating?: () => void; on
           <LogoView logo={state.logo} size={34} />
           <span class="hud-title">
             <b>{state.name}</b>
-            <Stars value={rating(state)} />
+            <span class="hud-sub">
+              <Stars value={rating(state)} />
+              {p && <DailyChip p={p} />}
+            </span>
           </span>
         </button>
         {low.length > 0 && (
@@ -956,6 +965,8 @@ function GrowthSeg() {
         })}
       </div>
 
+      <CupsCard />
+
       <div class="card">
         <div class="card-title">📣 {t('marketingTitle')}</div>
         {state.marketing && <div class="small">{t('marketingActive', { name: L(MARKETING[state.marketing.id].name), n: state.marketing.shiftsLeft })}</div>}
@@ -979,6 +990,45 @@ function GrowthSeg() {
         })}
       </div>
     </>
+  );
+}
+
+/** Посуда: у каждого вида чашек несколько дизайнов. Купленный набор ставится на стойку, красивее — больше чаевых. */
+function CupsCard() {
+  const { state, send } = useGame();
+  const cups = state.cups ?? { owned: [], active: {} as Record<string, string> };
+  return (
+    <div class="card">
+      <div class="card-title">☕ {t('cupsTitle')}</div>
+      <div class="muted small">{t('cupsHint')}</div>
+      {VESSEL_ORDER.map((v) => (
+        <div class="cups-row">
+          <b class="small">{L(VESSELS[v].name)}</b>
+          <div class="cups-grid">
+            {CUP_DESIGN_ORDER.map((d) => {
+              const owned = cups.owned.includes(cupKey(v, d)) || d === 'solid';
+              const active = (cups.active[v] ?? 'solid') === d;
+              const cost = CUP_COST[v][d];
+              const tip = Math.round(CUP_DESIGNS[d].tip * 100);
+              return (
+                <button
+                  class={`cup-tile ${active ? 'on' : ''} ${owned ? 'owned' : ''}`}
+                  data-k={`cups:${v}:${d}`}
+                  disabled={active || (!owned && state.money < cost)}
+                  title={L(CUP_DESIGNS[d].name)}
+                  onClick={() => send(owned ? { type: 'setCups', vessel: v, design: d } : { type: 'buyCups', vessel: v, design: d })}
+                >
+                  <Img name={`cup-${v}-${d}`} size={46} />
+                  <span class="cup-name">{L(CUP_DESIGNS[d].name)}</span>
+                  <span class="cup-price">{active ? t('cupsOn') : owned ? t('cupsPut') : `${cost} 🪙`}</span>
+                  {tip > 0 && <i class="cup-tip">+{tip}%</i>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -1461,5 +1511,20 @@ function RegularsTeaser() {
           ))}
       </span>
     </div>
+  );
+}
+
+/** Цель дня в шапке: «🎯 2/5», выполнена — «🎯 ✓ +💎». Видна всегда, подробности — в окне «я». */
+function DailyChip({ p }: { p: Player }) {
+  const today = new Date(Date.now()).toISOString().slice(0, 10);
+  const done = p.daily?.day === today && p.daily.done;
+  const n = p.daily?.day === today ? Math.min(p.daily.actions, CONFIG.dailyGoalActions) : 0;
+  const { toast } = useGame();
+  const text = done ? t('dailyGoalDone', { g: CONFIG.dailyGoalGems }) : t('dailyGoal', { n, max: CONFIG.dailyGoalActions, g: CONFIG.dailyGoalGems });
+  return (
+    <button class={`daily-chip ${done ? 'done' : ''}`} title={text} aria-label={text} onClick={(e) => { e.stopPropagation(); toast(text); }}>
+      🎯 {done ? '✓' : `${n}/${CONFIG.dailyGoalActions}`}
+      <i class="daily-bar" style={{ width: `${(n / CONFIG.dailyGoalActions) * 100}%` }} />
+    </button>
   );
 }

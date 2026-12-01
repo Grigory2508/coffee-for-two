@@ -1,4 +1,4 @@
-import type { CafeDecorSlot, CafeSlot, HallSlot, DecorSlot, DessertId, Logo, DrinkId, MarketingId, MilkKind, RegularId, Role, RoomKind, StockId } from './content.ts';
+import type { CafeDecorSlot, CafeSlot, HallSlot, DecorSlot, DessertId, Logo, DrinkId, MarketingId, MilkKind, RegularId, Role, RoomKind, StockId, Vessel, CupDesign } from './content.ts';
 export type { Role };
 
 export type PlayerId = string;
@@ -70,6 +70,8 @@ export interface ShiftPlan {
   /** Устаревшее: столиков на смене больше нет. */
   tables?: number;
   tipBonus: number;
+  /** Прибавка к чаевым от посуды по виду чашки. */
+  cupTip?: Partial<Record<Vessel, number>>;
   /** Счастье баристы на начало смены — от него зависят оценки гостей. */
   happy?: number;
 }
@@ -133,6 +135,7 @@ export type LogKind =
   | 'stock_bought'
   | 'supply_run'
   | 'marketing_launched'
+  | 'cups_bought'
   | 'npc_cover'
   | 'swap_proposed'
   | 'swap_accepted'
@@ -214,6 +217,8 @@ export interface CafeState {
   office: null | { by: PlayerId; until: number };
   applications: Application[];
   marketing: null | { id: MarketingId; guests: number; tipBonus: number; shiftsLeft: number };
+  /** Посуда: купленные наборы «vessel-design» и какой набор стоит на стойке. */
+  cups: { owned: string[]; active: Record<Vessel, CupDesign> };
   /** Старое поле одной комнаты — переезжает в home.rooms.hall при миграции. */
   room?: {
     unlocked: boolean;
@@ -263,6 +268,8 @@ export type Command =
   | { type: 'abandonShift' }
   | { type: 'supplyRun'; items: Partial<Record<StockId, number>> }
   | { type: 'launchMarketing'; id: MarketingId }
+  | { type: 'buyCups'; vessel: Vessel; design: CupDesign }
+  | { type: 'setCups'; vessel: Vessel; design: CupDesign }
   | { type: 'proposeSwap'; with?: PlayerId }
   | { type: 'acceptSwap' }
   | { type: 'declineSwap' }

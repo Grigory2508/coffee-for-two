@@ -3114,3 +3114,31 @@ img.cat-portrait { width: 96px; height: auto; }
 .tex-icon > img { max-width: 100%; max-height: 100%; }
 .tex-badge { position: absolute; right: -5px; bottom: -3px; filter: drop-shadow(0 1px 0 #5b3b2b33); }
 .bottom-panel .opt > .tex-icon { max-height: 55%; aspect-ratio: 1; height: auto; }
+
+/* ---------- 01.12: развитие, вкладки, цель дня ---------- */
+/* «Развитие»: описание следующего уровня на всю ширину, кнопка под ним справа */
+.slot-next { display: flex !important; flex-direction: column !important; align-items: stretch !important; gap: 8px; }
+.slot-next > .small { width: 100%; }
+.slot-next .buy { align-self: flex-end; }
+/* прилипшие вкладки разделов закрывают и зазор над собой — содержимое не выглядывает */
+.segmented { box-shadow: 0 -14px 0 var(--cream); }
+/* цель дня в шапке */
+.hud-sub { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.daily-chip { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; height: 18px; border-radius: 9px; border: 2px solid var(--outline); background: var(--paper); font-size: 11px; font-weight: 900; color: var(--coffee); white-space: nowrap; }
+.daily-chip .daily-bar { position: absolute; left: 0; bottom: 0; height: 3px; background: #8fc152; }
+.daily-chip.done { background: #e3efd2; }
+
+/* Посуда: виды × дизайны */
+.cups-row { margin-top: 10px; }
+.cups-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 4px; }
+.cup-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px 5px; border-radius: 12px; border: 2px solid var(--outline); background: var(--paper); color: var(--coffee); font: inherit; min-width: 0; }
+.cup-tile img { opacity: 0.55; filter: saturate(0.6); }
+.cup-tile.owned img, .cup-tile:not(:disabled) img { opacity: 1; filter: none; }
+.cup-tile.on { background: #e3efd2; border-color: #6f9a3c; }
+.cup-tile.on img { opacity: 1; filter: none; }
+.cup-tile .cup-name { font-size: 10px; font-weight: 800; line-height: 1.1; text-align: center; }
+.cup-tile .cup-price { font-size: 10px; font-weight: 900; white-space: nowrap; }
+.cup-tile.on .cup-price { color: #4f7a24; }
+.cup-tile .cup-tip { position: absolute; top: 3px; right: 3px; font-style: normal; font-size: 9px; font-weight: 900; color: #fff; background: #d98a3a; border-radius: 6px; padding: 0 3px; }
+.cup-tile:disabled:not(.on) { opacity: 0.7; }
+.daily-chip { font-family: inherit; cursor: pointer; }
