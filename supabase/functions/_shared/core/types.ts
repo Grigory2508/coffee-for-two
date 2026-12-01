@@ -70,8 +70,6 @@ export interface ShiftPlan {
   /** Устаревшее: столиков на смене больше нет. */
   tables?: number;
   tipBonus: number;
-  /** Прибавка к чаевым от посуды по виду чашки. */
-  cupTip?: Partial<Record<Vessel, number>>;
   /** Счастье баристы на начало смены — от него зависят оценки гостей. */
   happy?: number;
 }

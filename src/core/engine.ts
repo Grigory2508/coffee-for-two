@@ -2,7 +2,6 @@
 // в браузере (локальный режим) и на сервере (Supabase Edge Function).
 import {
   CUP_COST,
-  CUP_DESIGNS,
   VESSEL_ORDER,
   cupKey,
   CONFIG,
@@ -811,7 +810,7 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
   }
   // С собой или здесь: постоянные гости всегда остаются (их истории — за столиком)
   for (const g of guests) g.takeaway = !g.regular && rnd() < CONFIG.takeawayShare;
-  return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: s.marketing?.tipBonus ?? 0, cupTip: cupTips(s) };
+  return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: s.marketing?.tipBonus ?? 0 };
 }
 
 export interface ShiftSummary {
@@ -884,7 +883,7 @@ function resolveShift(s: CafeState, actor: PlayerId, plan: ShiftPlan, results: G
     let sat = 0;
     if (outcome === 'served') {
       consume(s.stock, g);
-      const tip = tipFor(p, g, wait, plan.catInCafe, (plan.tipBonus ?? 0) + (plan.cupTip?.[DRINKS[g.order].recipe.vessel] ?? 0));
+      const tip = tipFor(p, g, wait, plan.catInCafe, plan.tipBonus ?? 0);
       speedSum += Math.max(0, 1 - wait / g.patienceMs);
       priceSum += DRINKS[g.order].price;
       sum.earned += guestPrice(g) + tip;
@@ -1825,15 +1824,3 @@ export function newCups(): CafeState['cups'] {
     active: { small: 'solid', capCup: 'solid', tall: 'solid', paper: 'solid' },
   };
 }
-
-/** Прибавка к чаевым по виду посуды — от набора, который сейчас на стойке. */
-export function cupTips(s: CafeState): Partial<Record<(typeof VESSEL_ORDER)[number], number>> {
-  const out: Partial<Record<(typeof VESSEL_ORDER)[number], number>> = {};
-  for (const v of VESSEL_ORDER) {
-    const d = s.cups?.active[v] ?? 'solid';
-    if (CUP_DESIGNS[d]?.tip) out[v] = CUP_DESIGNS[d].tip;
-  }
-  return out;
-}
-
-

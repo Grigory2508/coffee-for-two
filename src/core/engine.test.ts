@@ -703,14 +703,11 @@ describe('посуда', () => {
     expect(() => run(s, 'a', { type: 'buyCups', vessel: 'small', design: 'stripe' }, T0)).toThrow('wrong_role');
   });
 
-  it('нарядная посуда добавляет чаевые за напитки в ней', () => {
+  it('посуда не влияет на чаевые', () => {
     const base = fresh('barista');
     const plain = perfectShift(base, 'a', T0).summary!;
     const fancy0: CafeState = { ...base, cups: { owned: [], active: { small: 'art', capCup: 'art', tall: 'art', paper: 'art' } } };
-    const plan = run(fancy0, 'a', { type: 'startShift' }, T0).shiftPlan!;
-    expect(plan.cupTip?.capCup).toBe(0.08);
-    const fancy = perfectShift(fancy0, 'a', T0).summary!;
-    expect(fancy.tips).toBeGreaterThan(plain.tips);
+    expect(perfectShift(fancy0, 'a', T0).summary!.tips).toBe(plain.tips);
   });
 
   it('миграция старого сохранения добавляет однотонную посуду', () => {

@@ -993,7 +993,7 @@ function GrowthSeg() {
   );
 }
 
-/** Посуда: у каждого вида чашек несколько дизайнов. Купленный набор ставится на стойку, красивее — больше чаевых. */
+/** Посуда: у каждого вида чашек несколько дизайнов. Купленный набор ставится на стойку — только для красоты. */
 function CupsCard() {
   const { state, send } = useGame();
   const cups = state.cups ?? { owned: [], active: {} as Record<string, string> };
@@ -1009,7 +1009,6 @@ function CupsCard() {
               const owned = cups.owned.includes(cupKey(v, d)) || d === 'solid';
               const active = (cups.active[v] ?? 'solid') === d;
               const cost = CUP_COST[v][d];
-              const tip = Math.round(CUP_DESIGNS[d].tip * 100);
               return (
                 <button
                   class={`cup-tile ${active ? 'on' : ''} ${owned ? 'owned' : ''}`}
@@ -1021,7 +1020,6 @@ function CupsCard() {
                   <Img name={`cup-${v}-${d}`} size={46} />
                   <span class="cup-name">{L(CUP_DESIGNS[d].name)}</span>
                   <span class="cup-price">{active ? t('cupsOn') : owned ? t('cupsPut') : `${cost} 🪙`}</span>
-                  {tip > 0 && <i class="cup-tip">+{tip}%</i>}
                 </button>
               );
             })}
