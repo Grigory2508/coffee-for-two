@@ -1,4 +1,4 @@
-// Бот: вебхук (/start, /paysupport, /terms, инлайн-приглашения, платежи) и рассылка сводок по cron.
+// Бот (сводки, платежи): вебхук (/start, /paysupport, /terms, инлайн-приглашения, платежи) и рассылка сводок по cron.
 import { digestFor } from '../_shared/core/engine.ts';
 import type { CafeState, LogEntry } from '../_shared/core/types.ts';
 import { insert, select, update } from '../_shared/db.ts';
