@@ -1,3 +1,4 @@
+import type { OrdersState } from './orders.ts';
 import type { CafeDecorSlot, CafeSlot, HallSlot, DecorSlot, DessertId, Logo, DrinkId, MarketingId, MilkKind, RegularId, Role, RoomKind, StockId, Vessel, CupDesign } from './content.ts';
 export type { Role };
 
@@ -47,6 +48,10 @@ export interface ShiftGuest {
   regular?: RegularId;
   /** Берёт с собой: нужен бумажный стакан. */
   takeaway?: boolean;
+  /** Курьер: сколько одинаковых позиций (и десертов, если есть). */
+  count?: number;
+  /** Инспектор: от его напитка зависит звезда. */
+  inspector?: boolean;
 }
 
 /** Отрезок смены: доля длины и плотность гостей (пик > 1). */
@@ -72,6 +77,8 @@ export interface ShiftPlan {
   tipBonus: number;
   /** Счастье баристы на начало смены — от него зависят оценки гостей. */
   happy?: number;
+  /** Множитель цен от звёзд заведения. */
+  priceMult?: number;
 }
 
 export type GuestOutcome = 'served' | 'wrong' | 'left';
@@ -169,7 +176,14 @@ export type LogKind =
   | 'gems_daily'
   | 'gems_bought'
   | 'cafe_decor_bought'
-  | 'desserts_expired';
+  | 'desserts_expired'
+  | 'order_accepted'
+  | 'order_batch'
+  | 'order_done'
+  | 'order_expired'
+  | 'inspector_invited'
+  | 'star_gained'
+  | 'inspection_failed';
 
 export interface LogEntry {
   id: number;
@@ -215,6 +229,14 @@ export interface CafeState {
   office: null | { by: PlayerId; until: number };
   applications: Application[];
   marketing: null | { id: MarketingId; guests: number; tipBonus: number; shiftsLeft: number };
+  /** Заказы: предложения дня, активные, счётчики. */
+  orders: OrdersState;
+  /** Репутация: растёт за выполненные заказы. */
+  rep: number;
+  /** Кто сейчас собирает заказ (стойка занята). */
+  assembly: null | { by: PlayerId; until: number };
+  /** Звёзды заведения и ожидаемый инспектор. */
+  stars: { n: number; pending?: { at: number; by: PlayerId }; failAt?: number; last?: { at: number; pass: boolean; reasons: string[] } };
   /** Посуда: купленные наборы «vessel-design» и какой набор стоит на стойке. */
   cups: { owned: string[]; active: Record<Vessel, CupDesign> };
   /** Старое поле одной комнаты — переезжает в home.rooms.hall при миграции. */
@@ -267,6 +289,12 @@ export type Command =
   | { type: 'supplyRun'; items: Partial<Record<StockId, number>> }
   | { type: 'launchMarketing'; id: MarketingId }
   | { type: 'buyCups'; vessel: Vessel; design: CupDesign }
+  | { type: 'acceptOrder'; id: string }
+  | { type: 'declineOrder'; id: string }
+  | { type: 'startAssembly' }
+  | { type: 'endAssembly' }
+  | { type: 'shipBatch'; id: string; items: { line: number; n: number }[]; wasted?: Partial<Record<StockId, number>> }
+  | { type: 'inviteInspector' }
   | { type: 'setCups'; vessel: Vessel; design: CupDesign }
   | { type: 'proposeSwap'; with?: PlayerId }
   | { type: 'acceptSwap' }

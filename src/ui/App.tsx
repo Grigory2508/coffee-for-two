@@ -3,7 +3,7 @@ import { advance, type ShiftSummary } from '../core/engine';
 import { GameError, type CafeState, type Command, type GuestResult, type LogEntry, type ShiftPlan } from '../core/types';
 import { L, lang, setLang, t, type Lang } from '../i18n';
 import { makeBackend, parseInviteParam, pendingInvite, type CafePeek, type Invite } from '../net/backend';
-import { CONFIG, ROLES, type Role } from '../core/content';
+import { CONFIG, DRINKS, ROLES, type DrinkId, type Role } from '../core/content';
 import { identify, track } from '../platform/analytics';
 import { now as clockNow, resetTime, skipTime, timeOffset } from '../platform/clock';
 import { config } from '../platform/config';
@@ -18,6 +18,8 @@ import { DEFAULT_LOGO, cleanCafeName, type Logo } from '../core/content';
 import { digestFor, getPlayer, vitalsNow } from '../core/engine';
 import { lowStock } from './stock';
 import { Shift } from './Shift';
+import { orderPlan } from './orders';
+import { ORDER_CLIENTS } from '../core/orders';
 import { celebrationFor, CelebrateView, type Celebration } from './celebrate';
 
 type Tab = 'work' | 'cafe' | 'home' | 'top' | 'team';
@@ -31,7 +33,9 @@ type Phase =
 function errorText(e: unknown): string {
   if (e instanceof GameError) {
     const key = `err_${e.code}`;
-    const s = t(key, e.params);
+    const params = { ...(e.params ?? {}) } as Record<string, string | number>;
+    if (typeof params.drink === 'string' && DRINKS[params.drink as DrinkId]) params.drink = L(DRINKS[params.drink as DrinkId].name);
+    const s = t(key, params);
     return s === key ? t('err_unknown') : s;
   }
   console.error(e);
@@ -48,6 +52,9 @@ export function App() {
   // «Пока тебя не было» — один раз при входе, живые события его не открывают
   const [digestItems, setDigestItems] = useState<LogEntry[] | null>(null);
   const [shift, setShift] = useState<ShiftPlan | null>(null);
+  // Сборка заказа: id заказа и ключ, чтобы после каждой партии начать с чистой стойки
+  const [assembling, setAssembling] = useState<{ id: string; k: number } | null>(null);
+  const asmRef = useRef<{ k: number; plan: ShiftPlan; lineOf: number[] } | null>(null);
   const [result, setResult] = useState<{ summary: ShiftSummary; total: number } | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
   const [askWrite, setAskWrite] = useState(false);
@@ -190,6 +197,32 @@ export function App() {
     }
   }
 
+  async function startAssembly(id: string) {
+    const r = await send({ type: 'startAssembly' });
+    if (r) {
+      track('order_assembly', { id });
+      setAssembling({ id, k: clockNow() });
+    }
+  }
+
+  async function shipBatch(id: string, items: { line: number; n: number }[], wasted: Record<string, number>) {
+    const r = await send({ type: 'shipBatch', id, items, wasted });
+    if (!r) return false;
+    track('order_batch_shipped', { id, n: items.reduce((a, x) => a + x.n, 0), done: !!r.orderDone });
+    if (r.orderDone) {
+      setAssembling(null);
+      void send({ type: 'endAssembly' }, { quiet: true });
+      tg.haptic('success');
+      setCeleb({ icon: ORDER_CLIENTS[r.orderDone.client as keyof typeof ORDER_CLIENTS]?.icon ?? '📦', title: t('orderDoneTitle'), sub: t('orderDoneSub', { r: r.orderDone.reward, s: r.orderDone.salary }) });
+      window.clearTimeout(celebTimer.current);
+      celebTimer.current = window.setTimeout(() => setCeleb(null), 3200);
+    } else {
+      toast(t('batchShipped'));
+      setAssembling({ id, k: clockNow() });
+    }
+    return true;
+  }
+
   async function finishShift(results: GuestResult[], cleanliness: number) {
     const plan = shift;
     const r = await send({ type: 'finishShift', results, cleanliness });
@@ -322,6 +355,7 @@ export function App() {
     },
   };
 
+  const asmPlan = asmRef.current;
   const meP = getPlayer(view, me.id);
   const isManager = meP?.role === 'manager';
   const tBadge = teamBadge(view, me.id);
@@ -338,6 +372,29 @@ export function App() {
       <div class="app">
         {shift ? (
           <Shift plan={shift} onDone={finishShift} />
+        ) : assembling && view.orders.active.some((o) => o.id === assembling.id) ? (
+          (() => {
+            const job = view.orders.active.find((o) => o.id === assembling.id)!;
+            // план сборки фиксируется на подход: после каждой партии — новый ключ и новый план
+            const { plan, lineOf } = asmPlan && asmPlan.k === assembling.k ? asmPlan : orderPlan(job, assembling.k);
+            if (!asmPlan || asmPlan.k !== assembling.k) asmRef.current = { k: assembling.k, ...orderPlan(job, assembling.k) };
+            return (
+              <Shift
+                key={assembling.k}
+                plan={plan}
+                onDone={() => undefined}
+                order={{
+                  job,
+                  lineOf,
+                  onShip: (items, wasted) => shipBatch(job.id, items, wasted as Record<string, number>),
+                  onExit: () => {
+                    setAssembling(null);
+                    void send({ type: 'endAssembly' }, { quiet: true });
+                  },
+                }}
+              />
+            );
+          })()
         ) : (
           <>
             <Header
@@ -359,8 +416,8 @@ export function App() {
                 />
               ) : (
                 <>
-                  {tab === 'work' && (isManager ? <OfficeTab /> : <CounterTab onStartShift={startShift} />)}
-                  {tab === 'cafe' && <CafeInfoTab />}
+                  {tab === 'work' && (isManager ? <OfficeTab /> : <CounterTab onStartShift={startShift} onAssemble={startAssembly} />)}
+                  {tab === 'cafe' && <CafeInfoTab onAssemble={startAssembly} />}
                   {tab === 'home' && <RoomTab />}
                   {tab === 'top' && <RatingsTab />}
                   {tab === 'team' && <TeamTab />}

@@ -27,6 +27,7 @@ import {
 } from '../core/content';
 import { availableMilks, guestPrice, slotEffects } from '../core/engine';
 import type { GuestResult, ShiftPlan } from '../core/types';
+import { ORDER_CLIENTS, type Order } from '../core/orders';
 import { L, nb, t } from '../i18n';
 import { now as clockNow } from '../platform/clock';
 import { tg } from '../platform/telegram';
@@ -40,6 +41,8 @@ import { useGame } from './game';
 
 /** Случайные гости — спрайты guest-g1…g9; постоянные — guest-<id>. */
 const GUEST_POOL = 9;
+/** Спрайты курьеров и инспектора: пока их нет — временно обычные гости. */
+const SPECIAL_ART = false;
 
 interface Popup {
   id: number;
@@ -55,16 +58,26 @@ interface Timer {
   total: number;
 }
 
-export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: GuestResult[], cleanliness: number) => void }) {
+/** Режим сборки заказа: та же стойка, но без гостей и таймера; собранное уходит партиями. */
+export interface OrderMode {
+  job: Order;
+  /** Строка заказа для каждой позиции-«гостя» плана. */
+  lineOf: number[];
+  onShip: (items: { line: number; n: number }[], wasted: Partial<Record<StockId, number>>) => Promise<boolean>;
+  onExit: () => void;
+}
+
+export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (results: GuestResult[], cleanliness: number) => void; order?: OrderMode }) {
   const { state } = useGame();
+  const isOrder = !!om;
   activeCups = state.cups?.active ?? {};
   const duration = plan.durationMs ?? CONFIG.shiftMaxMs;
   const startOffset = Math.max(0, clockNow() - plan.startedAt);
   const t0 = useRef(performance.now() - startOffset);
   const [elapsed, setElapsed] = useState(startOffset);
   // Ход смены сохраняется в браузере: перезагрузка Mini App не обнуляет обслуженных гостей и монеты
-  const saveKey = `cft:shift:${plan.startedAt}:${plan.seed ?? ''}`;
-  const saved = useMemo(() => loadShift(saveKey), []);
+  const saveKey = isOrder ? '' : `cft:shift:${plan.startedAt}:${plan.seed ?? ''}`;
+  const saved = useMemo(() => (isOrder ? null : loadShift(saveKey)), []);
   const [results, setResults] = useState<Map<number, GuestResult>>(() => new Map(saved?.results ?? []));
   // Кто и когда подошёл к стойке. Гости не уходят: терпение влияет только на оценку и чаевые
   const [arrivedAt, setArrivedAt] = useState<Map<number, number>>(() => new Map(saved?.arrivedAt ?? []));
@@ -82,13 +95,21 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   const [leaving, setLeaving] = useState<{ i: number; ok: boolean; key: number } | null>(null);
   const [streak, setStreak] = useState(saved?.streak ?? 0);
   const [coins, setCoins] = useState(saved?.coins ?? 0);
+  // Курьер: сколько одинаковых напитков уже готово
+  const [made, setMade] = useState<Map<number, number>>(() => new Map(saved?.made ?? []));
+  // Заказ: упакованные десерты (по строкам) и испорченное при переделках
+  const [packed, setPacked] = useState<Map<number, number>>(() => new Map());
+  const [wasted, setWasted] = useState<Partial<Record<StockId, number>>>({});
+  const [shipping, setShipping] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   useEffect(() => {
+    if (isOrder) return;
     try {
-      localStorage.setItem(saveKey, JSON.stringify({ results: [...results], arrivedAt: [...arrivedAt], lastArrived: lastArrived.current, stock, streak, coins }));
+      localStorage.setItem(saveKey, JSON.stringify({ results: [...results], arrivedAt: [...arrivedAt], lastArrived: lastArrived.current, stock, streak, coins, made: [...made] }));
     } catch {
       /* без хранилища — как раньше, только в памяти */
     }
-  }, [results, arrivedAt, stock, streak, coins]);
+  }, [results, arrivedAt, stock, streak, coins, made]);
   const finished = useRef(false);
 
   const fx = slotEffects(state);
@@ -99,7 +120,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   const baseOpen = (b: string) => b === 'espresso' || b === 'double' || menuBases.has(b as never);
 
   // Мини-тур первой смены: пока открыта подсказка, часы смены стоят (не дольше TOUR_MAX_MS — сервер даёт минуту запаса)
-  const [tour, setTour] = useState(() => (wantTour() ? 0 : -1));
+  const [tour, setTour] = useState(() => (!isOrder && wantTour() ? 0 : -1));
   const pausedAt = useRef<number | null>(null);
   const pausedTotal = useRef(0);
   useEffect(() => {
@@ -141,10 +162,19 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
 
   // Стойка: гости в порядке плана. Следующий подходит, когда у предыдущего терпение упало до 70 % или его уже обслужили
   const order = useMemo(() => plan.guests.map((g, i) => ({ i, at: g.arriveMs })).sort((a, b) => a.at - b.at).map((x) => x.i), []);
-  const counter = order.filter((i) => arrivedAt.has(i) && !results.has(i)).map((i) => ({ i, since: arrivedAt.get(i)! }));
+  const counter = isOrder
+    ? order.filter((i) => !results.has(i)).map((i) => ({ i, since: 0 }))
+    : order.filter((i) => arrivedAt.has(i) && !results.has(i)).map((i) => ({ i, since: arrivedAt.get(i)! }));
   const moreComing = order.some((i) => !arrivedAt.has(i));
 
   useEffect(() => {
+    if (isOrder) {
+      if (selected === null || results.has(selected)) {
+        const first = counter[0]?.i ?? null;
+        if (first !== selected) setSelected(first);
+      }
+      return;
+    }
     if (finished.current) return;
     const next = new Map(results);
     let changed = false;
@@ -184,6 +214,8 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
 
   const guestArt = (i: number) => {
     const g = plan.guests[i];
+    if (g.inspector) return SPECIAL_ART ? 'guest-inspector' : 'guest-g5';
+    if (g.count && SPECIAL_ART) return `guest-courier${((plan.seed + i) % 3) + 1}`;
     return g.regular ? `guest-${g.regular}` : `guest-g${((plan.seed + i) % GUEST_POOL) + 1}`;
   };
   const Head = ({ i, size }: { i: number; size: number }) => (
@@ -192,7 +224,8 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
 
   // Склад с учётом того, что уже в чашке и на подносе
   const inUse = cupUsage(cup);
-  const left = (k: StockId) => (stock[k] ?? 0) - (inUse[k] ?? 0) - (tray && k === `ds_${tray}` ? 1 : 0);
+  const trayN = () => (selected !== null ? plan.guests[selected]?.count ?? 1 : 1);
+  const left = (k: StockId) => (stock[k] ?? 0) - (inUse[k] ?? 0) - (tray && k === `ds_${tray}` ? trayN() : 0);
 
   function popup(text: string, good: boolean) {
     const id = Math.random();
@@ -205,7 +238,9 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   function sel0() {
     return selected !== null ? plan.guests[selected] : null;
   }
-  const seq: SeqStep[] = want ? [...wantItems(want).map((x) => x.id), ...(sel0()?.dessert ? (['dessert'] as const) : [])] : [];
+  const unitsLeft = (i: number) => (plan.guests[i].count ?? 1) - (made.get(i) ?? 0);
+  const lastUnit = selected !== null && unitsLeft(selected) <= 1;
+  const seq: SeqStep[] = want ? [...wantItems(want).map((x) => x.id), ...(sel0()?.dessert && lastUnit ? (['dessert'] as const) : [])] : [];
   const isDone = (st: SeqStep) => (st === 'dessert' ? !!tray : (cup as Record<string, unknown>)[st] != null && (cup as Record<string, unknown>)[st] !== false);
   const step: SeqStep | null = want ? seq.find((st) => !isDone(st)) ?? null : null;
   useEffect(() => setPage(0), [step, selected]);
@@ -269,9 +304,10 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
   /** Хватит ли склада на заказ гостя (с учётом уже начатого в чашке). */
   function canMake(i: number) {
     const g = plan.guests[i];
+    const units = unitsLeft(i);
     const need = cupUsage(expectedCup(g)) as Record<string, number>;
-    for (const [k, n] of Object.entries(need)) if ((stock[k as StockId] ?? 0) < n) return false;
-    if (g.dessert && (stock[`ds_${g.dessert}`] ?? 0) < 1) return false;
+    for (const [k, n] of Object.entries(need)) if ((stock[k as StockId] ?? 0) < n * units) return false;
+    if (g.dessert && (stock[`ds_${g.dessert}`] ?? 0) < (g.count ?? 1)) return false;
     return true;
   }
 
@@ -296,13 +332,35 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     const since = arrivedAt.get(i) ?? elapsed;
     const waitMs = Math.max(0, elapsed - since);
     const diff = cupDiff(cup, expectedCup(g));
-    const dessertOk = (g.dessert ?? null) === tray;
+    const dessertOk = (lastUnit ? g.dessert ?? null : null) === tray;
     const ok = diff.length === 0 && dessertOk;
     // со склада уходит то, что реально собрано
     const ns = { ...stock };
-    for (const [k, n] of Object.entries(cupUsage(cup)) as [StockId, number][]) ns[k] = (ns[k] ?? 0) - n;
-    if (tray) ns[`ds_${tray}`] = (ns[`ds_${tray}`] ?? 0) - 1;
+    const used = cupUsage(cup) as Partial<Record<StockId, number>>;
+    for (const [k, n] of Object.entries(used) as [StockId, number][]) ns[k] = (ns[k] ?? 0) - n;
+    if (tray) ns[`ds_${tray}`] = (ns[`ds_${tray}`] ?? 0) - (g.count ?? 1);
     setStock(ns);
+    // Заказ: ошибка не закрывает позицию — испорченное списывается, собираем заново
+    if (isOrder && !ok) {
+      const w = { ...wasted };
+      for (const [k, n] of Object.entries(used) as [StockId, number][]) w[k] = (w[k] ?? 0) + n;
+      setWasted(w);
+      setCup({});
+      setTray(null);
+      tg.haptic('error');
+      popup(t('notLikeThat', { what: failParts(g, diff, dessertOk).join(', ') }), false);
+      return;
+    }
+    // Курьер: напиток готов, но это не последний — ставим в пакет и собираем следующий
+    if (ok && !lastUnit) {
+      const m = new Map(made);
+      m.set(i, (m.get(i) ?? 0) + 1);
+      setMade(m);
+      setCup({});
+      tg.haptic('success');
+      popup(`✓ ${m.get(i)}/${g.count}`, true);
+      return;
+    }
     const next = new Map(results);
     next.set(i, { i, outcome: ok ? 'served' : 'wrong', waitMs });
     setResults(next);
@@ -314,17 +372,63 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
     setTray(null);
     if (ok) {
       tg.haptic('success');
+      if (isOrder) {
+        popup(`📦 ${t('toBatch')}`, true);
+        return;
+      }
       setStreak(streak + 1);
-      setCoins(coins + guestPrice(g));
-      popup(`+${guestPrice(g)} 🪙`, true);
+      const price = Math.round(guestPrice(g) * (plan.priceMult ?? 1));
+      setCoins(coins + price);
+      popup(`+${price} 🪙`, true);
     } else {
       tg.haptic('error');
       setStreak(0);
-      const wanted = new Map(wantItems(expectedCup(g)).map((x) => [x.id, x.label]));
-      const parts = diff.map((s) => (wanted.has(s) ? `${L(STEP_NAMES[s]).toLowerCase()}: ${wanted.get(s)!.toLowerCase()}` : `${t('extraWord')} ${L(STEP_NAMES[s]).toLowerCase()}`));
-      if (!dessertOk) parts.push(g.dessert ? `${t('dessertWord')}: ${L(DESSERTS[g.dessert].name).toLowerCase()}` : `${t('extraWord')} ${t('dessertWord')}`);
-      popup(t('notLikeThat', { what: parts.join(', ') }), false);
+      popup(t('notLikeThat', { what: failParts(g, diff, dessertOk).join(', ') }), false);
     }
+  }
+
+  function failParts(g: (typeof plan.guests)[number], diff: string[], dessertOk: boolean): string[] {
+    const wanted = new Map(wantItems(expectedCup(g)).map((x) => [x.id as string, x.label]));
+    const parts = diff.map((s) => (wanted.has(s) ? `${L(STEP_NAMES[s as StepId]).toLowerCase()}: ${wanted.get(s)!.toLowerCase()}` : `${t('extraWord')} ${L(STEP_NAMES[s as StepId]).toLowerCase()}`));
+    if (!dessertOk) parts.push(g.dessert ? `${t('dessertWord')}: ${L(DESSERTS[g.dessert].name).toLowerCase()}` : `${t('extraWord')} ${t('dessertWord')}`);
+    return parts;
+  }
+
+  // ---------- заказ: партия ----------
+  const batchDrinks = isOrder ? [...results.values()].filter((r) => r.outcome === 'served').length : 0;
+  const batchN = batchDrinks + [...packed.values()].reduce((a, b) => a + b, 0);
+  function packDessert(li: number) {
+    if (!om) return;
+    const l = om.job.lines[li];
+    if (!l.dessert) return;
+    const have = (stock[`ds_${l.dessert}`] ?? 0);
+    const need = l.qty - l.done - (packed.get(li) ?? 0);
+    const n = Math.min(have, need);
+    if (n <= 0) {
+      tg.haptic('error');
+      popup(t('outOf'), false);
+      return;
+    }
+    const m = new Map(packed);
+    m.set(li, (m.get(li) ?? 0) + n);
+    setPacked(m);
+    setStock({ ...stock, [`ds_${l.dessert}`]: have - n });
+    tg.haptic('success');
+  }
+  async function ship() {
+    if (!om || !batchN || shipping) return;
+    const by = new Map<number, number>();
+    for (const r of results.values()) if (r.outcome === 'served') by.set(om.lineOf[r.i], (by.get(om.lineOf[r.i]) ?? 0) + 1);
+    for (const [li, n] of packed) by.set(li, (by.get(li) ?? 0) + n);
+    setShipping(true);
+    const ok = await om.onShip([...by].map(([line, n]) => ({ line, n })), wasted);
+    setShipping(false);
+    if (!ok) return;
+  }
+  function exitOrder() {
+    if (!om) return;
+    if (batchN > 0 || cup.vessel) return setConfirmExit(true);
+    om.onExit();
   }
 
   function endEarly() {
@@ -567,6 +671,33 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
           </div>
         </div>
       )}
+      {confirmExit && om && (
+        <div class="sheet-bg" onClick={() => setConfirmExit(false)}>
+          <div class="sheet" onClick={(e) => e.stopPropagation()}>
+            <div class="sheet-grip" />
+            <h3>{t('orderExitQ')}</h3>
+            <p class="muted">{t('orderExitWarn', { n: batchN })}</p>
+            <div class="row gap">
+              <button class="btn grow" onClick={om.onExit}>
+                {t('orderExit')}
+              </button>
+              <button class="btn primary grow" disabled={!batchN || shipping} onClick={() => { setConfirmExit(false); void ship(); }}>
+                📦 {t('shipBatch', { n: batchN })}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {om ? (
+        <div class="shift-top order-top">
+          <span class="order-client">{ORDER_CLIENTS[om.job.client].icon} <b>{L(ORDER_CLIENTS[om.job.client].name)}</b></span>
+          <span class="grow" />
+          <span class="shift-chip">{t('orderSent', { n: om.job.lines.reduce((a, l) => a + l.done, 0), m: om.job.lines.reduce((a, l) => a + l.qty, 0) })}</span>
+          <button class="shift-close" onClick={exitOrder} aria-label={t('orderExit')}>
+            ✕
+          </button>
+        </div>
+      ) : (
       <div class="shift-top">
         {/* Смена без таймера: секундомер и прогресс по гостям; чем быстрее — тем больше бонус за скорость */}
         <div class="shift-clock stopwatch" aria-label={t('stopwatch')}>
@@ -582,27 +713,40 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
           ✕
         </button>
       </div>
+      )}
 
       {/* Стойка: фон, выбранный гость за прилавком, передняя часть прилавка поверх, реплика с заказом */}
       <div class="shift-scene counter-scene">
         <div class="cs-inner">
           <img class="cs-bg" src={art('scene-counter')} alt="" draggable={false} />
         </div>
-        {leaving && leaving.i !== selected && <img class={`cs-guest leaving ${leaving.ok ? 'ok' : 'bad'}`} key={`l${leaving.key}`} src={art(guestArt(leaving.i))} alt="" draggable={false} />}
-        {sel && selected !== null && <img class={`cs-guest ${leaving && leaving.i !== selected ? 'after-leave' : ''}`} key={selected} src={art(guestArt(selected))} alt="" draggable={false} />}
+        {!om && leaving && leaving.i !== selected && <img class={`cs-guest leaving ${leaving.ok ? 'ok' : 'bad'}`} key={`l${leaving.key}`} src={art(guestArt(leaving.i))} alt="" draggable={false} />}
+        {!om && sel && selected !== null && <img class={`cs-guest ${leaving && leaving.i !== selected ? 'after-leave' : ''}`} key={selected} src={art(guestArt(selected))} alt="" draggable={false} />}
+        {om && <img class="cs-guest" src={art(SPECIAL_ART ? 'guest-courier1' : 'guest-g3')} alt="" draggable={false} />}
         {popups.map((p) => (
           <div class={`scene-popup ${p.good ? 'good' : 'bad'}`} key={p.id}>
             {p.text}
           </div>
         ))}
-        {leaving && <div class={`cs-react ${leaving.ok ? 'ok' : 'bad'}`} key={`r${leaving.key}`}>{leaving.ok ? '💖' : '😕'}</div>}
+        {!om && leaving && <div class={`cs-react ${leaving.ok ? 'ok' : 'bad'}`} key={`r${leaving.key}`}>{leaving.ok ? '💖' : '😕'}</div>}
         <div class="cs-inner">
           <img class="cs-front" src={art('scene-counter-front')} alt="" draggable={false} />
         </div>
-        {sel && (
+        {om && (
+          <div class="cs-bubble batch-bubble">
+            <span class="cs-who">📦 {t('batchNow')}</span>
+            <span class="cs-drink">{t('batchCount', { n: batchN })}</span>
+            <button class="btn primary small ship-btn" disabled={!batchN || shipping} onClick={() => void ship()}>
+              {t('shipBatch', { n: batchN })}
+            </button>
+          </div>
+        )}
+        {!om && sel && (
           <div class="cs-bubble">
             {sel.regular && <span class="cs-who">★ {L(REGULARS[sel.regular].name)}</span>}
-            <span class="cs-drink">{nb(L(DRINKS[sel.order].name))}</span>
+            {sel.inspector && <span class="cs-who">🕵 {t('inspectorWord')}</span>}
+            {sel.count && <span class="cs-who">🛵 {t('courierWord')} · {(made.get(selected!) ?? 0) + 1}/{sel.count}</span>}
+            <span class="cs-drink">{sel.count ? `${sel.count} × ` : ''}{nb(L(DRINKS[sel.order].name))}</span>
             <span class="cs-extras">
               {DRINKS[sel.order].recipe.dairy && sel.milk !== 'regular' && (
                 <span class="cs-chip">
@@ -611,7 +755,7 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
               )}
               {sel.dessert && (
                 <span class="cs-chip">
-                  + <DessertIcon d={sel.dessert} size={18} />
+                  + {sel.count ? `${sel.count}×` : ''}<DessertIcon d={sel.dessert} size={18} />
                 </span>
               )}
               <span class={`cs-chip to-go ${sel.takeaway ? 'away' : 'here'}`}>{sel.takeaway ? `🥤 ${t('toGoWord')}` : `☕ ${t('hereWord')}`}</span>
@@ -621,7 +765,22 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
       </div>
 
       {/* Стойка: до трёх гостей с терпением; тап — выбрать, кому собираем */}
-      <div class="counter-row">
+      <div class={`counter-row ${om ? 'order-row' : ''}`}>
+        {om &&
+          om.job.lines.map((l, li) => {
+            if (!l.dessert) return null;
+            const rest = l.qty - l.done - (packed.get(li) ?? 0);
+            if (rest <= 0 && !packed.get(li)) return null;
+            return (
+              <button class="order-card dessert-line" key={`d${li}`} disabled={rest <= 0} onClick={() => packDessert(li)}>
+                <DessertIcon d={l.dessert} size={32} />
+                <div class="order-text">
+                  <div class="order-name">{L(DESSERTS[l.dessert].name)}</div>
+                  <div class="small muted">{rest > 0 ? t('packN', { n: rest }) : `✓ ${packed.get(li)}`}</div>
+                </div>
+              </button>
+            );
+          })}
         {counter.map((c) => {
           const g = plan.guests[c.i];
           const lft = Math.max(0, 1 - (elapsed - c.since) / g.patienceMs);
@@ -629,12 +788,20 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
           const dairy = DRINKS[g.order].recipe.dairy;
           return (
             <button class={`order-card ${selected === c.i ? 'on' : ''} ${lft < 0.25 ? 'angry' : ''} ${selected !== c.i && (cup.vessel || tray) ? 'locked-pick' : ''}`} key={c.i} onClick={() => pick(c.i)} data-want={JSON.stringify({ ...expectedCup(g), ds: g.dessert ?? null })}>
-              <div class="guest-face" style={{ background: `conic-gradient(${ring} ${lft * 360}deg, var(--line) 0)` }}>
-                <Head i={c.i} size={36} />
-              </div>
+              {om ? (
+                <div class="guest-face order-face">
+                  <Img name={`cup-paper-${state.cups?.active.paper ?? 'solid'}`} size={30} />
+                </div>
+              ) : (
+                <div class="guest-face" style={{ background: `conic-gradient(${ring} ${lft * 360}deg, var(--line) 0)` }}>
+                  <Head i={c.i} size={36} />
+                </div>
+              )}
               <div class="order-text">
                 {g.regular && <div class="guest-name small">★ {L(REGULARS[g.regular].name)}</div>}
-                <div class="order-name">{L(DRINKS[g.order].name)}</div>
+                {g.inspector && <div class="guest-name small">🕵 {t('inspectorWord')}</div>}
+                <div class="order-name">{g.count ? `${g.count}× ` : ''}{L(DRINKS[g.order].name)}</div>
+                {g.count && (made.get(c.i) ?? 0) > 0 && <div class="small muted">✓ {made.get(c.i)}/{g.count}</div>}
               </div>
               <div class="order-extras">
                 {dairy && g.milk !== 'regular' && (
@@ -647,12 +814,13 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
                     + <DessertIcon d={g.dessert} size={20} />
                   </span>
                 )}
-                <span class={`to-go ${g.takeaway ? 'away' : 'here'}`}>{g.takeaway ? '🥤' : '☕'}</span>
+                {!om && <span class={`to-go ${g.takeaway ? 'away' : 'here'}`}>{g.takeaway ? '🥤' : '☕'}</span>}
               </div>
             </button>
           );
         })}
-        {!counter.length && (
+        {!counter.length && om && <div class="order-card empty small muted">{t('allAssembled')}</div>}
+        {!counter.length && !om && (
           <div class="order-card empty small">
             <span class="muted">{moreComing ? t('nextGuest') : '…'}</span>
             <button
@@ -683,13 +851,13 @@ export function Shift({ plan, onDone }: { plan: ShiftPlan; onDone: (results: Gue
             <button class="btn ghost small" disabled={(!cup.vessel && !tray) || !!timer} onClick={pourOut} aria-label={t('pour')} title={t('pour')}>
               🗑
             </button>
-            {sel && selected !== null && !canMake(selected) ? (
+            {!om && sel && selected !== null && !canMake(selected) ? (
               <button class="btn serve-btn apologize-btn" onClick={apologize}>
                 {t('apologize')}
               </button>
             ) : (
               <button class="btn primary serve-btn" disabled={!canServe} onClick={serve}>
-                {t('serve')}
+                {om ? t('toBatch') : sel?.count && !lastUnit ? t('nextCup') : t('serve')}
               </button>
             )}
           </div>
@@ -779,7 +947,7 @@ function gs(n: number, cols: number, head = false) {
 
 const PAGE = 8;
 
-function loadShift(key: string): { results: [number, GuestResult][]; arrivedAt: [number, number][]; lastArrived: number | null; stock: Record<StockId, number>; streak: number; coins: number } | null {
+function loadShift(key: string): { results: [number, GuestResult][]; arrivedAt: [number, number][]; lastArrived: number | null; stock: Record<StockId, number>; streak: number; coins: number; made?: [number, number][] } | null {
   try {
     // сохранения других смен больше не нужны
     for (const k of Object.keys(localStorage)) if (k.startsWith('cft:shift:') && k !== key) localStorage.removeItem(k);

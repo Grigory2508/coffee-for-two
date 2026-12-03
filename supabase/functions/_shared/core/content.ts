@@ -118,6 +118,18 @@ export const CONFIG = {
   startStock: { ...emptyStock(), beans: 20, milk_regular: 20, cream_regular: 0, cups: 20 } as Record<StockId, number>,
   // Доля гостей, которые берут кофе с собой (им нужен бумажный стакан со склада)
   takeawayShare: 0.4,
+  // Курьер: обычный гость, просит 2–4 одинаковых позиции
+  courierShare: 0.15,
+  courierMax: 2,
+  // Заказы: собираются вне смены, по частям
+  orderOffers: 3,
+  orderRewardMult: 1.5,
+  bigOrderRewardMult: 1.8,
+  orderEnergyPerItem: 2,
+  assemblyHoldMs: 900_000,
+  // Звёзды заведения: +4% к ценам и +1 гость за звезду; повторный вызов инспектора — через сутки
+  starPriceStep: 0.04,
+  inspectorRetryMs: 86_400_000,
   /** Вместимость склада на каждый продукт по уровню склада. */
   storageCapacity: [40, 80, 120],
   ratingWindow: 30,

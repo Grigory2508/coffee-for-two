@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG, DECOR_BY_ID, DRINKS, WALLPAPERS, defaultWallpaper, inSeason, type Role } from './content';
 import { cupDiff, expectedCup, nextStep } from './assembly';
-import { apply, createCafe, homeEffects, digestFor, energyNow, happyRatingMult, vitalsNow, freeRoles, getPlayer, guestsPerShift, makeShiftPlan, migrate, waveArrivals, shiftSegments, NPC_ID, npcCoveredRoles, rating, roleCount, slotEffects, todayMenu, weekId } from './engine';
+import { advance, guestPrice, apply, createCafe, homeEffects, digestFor, energyNow, happyRatingMult, vitalsNow, freeRoles, getPlayer, guestsPerShift, makeShiftPlan, migrate, waveArrivals, shiftSegments, NPC_ID, npcCoveredRoles, rating, roleCount, slotEffects, todayMenu, weekId } from './engine';
 import type { CafeState, Command, GuestResult } from './types';
 
 const T0 = Date.UTC(2026, 10, 2, 9, 0, 0); // понедельник
@@ -715,5 +715,162 @@ describe('посуда', () => {
     delete old.cups;
     const m = migrate(old as CafeState);
     expect(m.cups.active.small).toBe('solid');
+  });
+});
+
+describe('курьер', () => {
+  it('в части смен приходит курьер с 2–4 одинаковыми позициями, платит за все', () => {
+    let found = 0;
+    for (let k = 0; k < 40; k++) {
+      const s: CafeState = { ...fresh('barista'), stock: { ...fresh().stock, beans: 200, milk_regular: 200, cups: 200 } };
+      const plan = run(s, 'a', { type: 'startShift' }, T0 + k * 7 * H).shiftPlan!;
+      for (const g of plan.guests) {
+        if (!g.count) continue;
+        found += 1;
+        expect(g.count).toBeGreaterThanOrEqual(2);
+        expect(g.count).toBeLessThanOrEqual(4);
+        expect(g.takeaway).toBe(true);
+      }
+      expect(plan.guests.filter((g) => g.count).length).toBeLessThanOrEqual(CONFIG.courierMax);
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+
+  it('цена и расход склада курьера умножаются на количество', () => {
+    const one = { order: 'americano', milk: 'regular', patienceMs: 1000, arriveMs: 0 } as const;
+    expect(guestPrice({ ...one, count: 3 })).toBe(guestPrice({ ...one }) * 3);
+  });
+});
+
+describe('заказы', () => {
+  function team() {
+    let s: CafeState = { ...fresh('manager'), money: 20000 };
+    s = join(s, 'b', T0, 'barista');
+    s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
+    return s;
+  }
+  function acceptable(s: CafeState) {
+    // откроем все напитки предложений, чтобы любое можно было принять
+    const st = advance(s, T0);
+    for (const o of st.orders.offers) for (const l of o.lines) if (l.drink && !s.menu.includes(l.drink)) s.menu.push(l.drink);
+    return advance(s, T0).orders.offers[0];
+  }
+
+  it('каждый день три предложения, одинаковые на клиенте и сервере', () => {
+    const s = team();
+    const a = advance(s, T0).orders.offers;
+    const b = advance(s, T0 + H).orders.offers;
+    expect(a.length).toBe(CONFIG.orderOffers);
+    expect(b.map((o) => o.id)).toEqual(a.map((o) => o.id));
+    expect(advance(s, T0 + 25 * H).orders.offers[0].id).not.toBe(a[0].id);
+  });
+
+  it('без напитка в меню заказ не принять', () => {
+    const s = team();
+    s.menu = ['espresso'];
+    const st = advance(s, T0);
+    const o = st.orders.offers.find((x) => x.lines.some((l) => l.drink && l.drink !== 'espresso'));
+    if (o) expect(() => run(s, 'a', { type: 'acceptOrder', id: o.id }, T0)).toThrow('order_menu');
+  });
+
+  it('заказ собирается партиями и закрывается наградой и репутацией', () => {
+    let s = team();
+    const o = acceptable(s);
+    s = run(s, 'a', { type: 'acceptOrder', id: o.id }, T0).state;
+    expect(s.orders.active.length).toBe(1);
+    expect(() => run(s, 'a', { type: 'acceptOrder', id: s.orders.offers[0].id }, T0)).toThrow('order_slots');
+    s = run(s, 'b', { type: 'startAssembly' }, T0).state;
+    expect(() => run(s, 'b', { type: 'startShift' }, T0)).not.toThrow();
+    const first = o.lines.map((l, i) => ({ line: i, n: Math.ceil(l.qty / 2) }));
+    s = run(s, 'b', { type: 'shipBatch', id: o.id, items: first }, T0 + 1000).state;
+    expect(s.orders.active[0].lines.reduce((a, l) => a + l.done, 0)).toBeGreaterThan(0);
+    const money0 = s.money;
+    const rest = s.orders.active[0].lines.map((l, i) => ({ line: i, n: l.qty - l.done }));
+    const r = run(s, 'b', { type: 'shipBatch', id: o.id, items: rest }, T0 + 2 * H);
+    expect(r.orderDone?.reward).toBe(o.reward);
+    expect(r.state.orders.active.length).toBe(0);
+    expect(r.state.orders.completed).toBe(1);
+    expect(r.state.rep).toBe(o.rep);
+    expect(r.state.money).toBeGreaterThan(money0);
+  });
+
+  it('пока один собирает заказ, другой не встанет за стойку', () => {
+    let s = team();
+    s = join(s, 'c', T0, 'barista');
+    s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
+    const o = acceptable(s);
+    s = run(s, 'a', { type: 'acceptOrder', id: o.id }, T0).state;
+    s = run(s, 'b', { type: 'startAssembly' }, T0).state;
+    expect(() => run(s, 'c', { type: 'startShift' }, T0 + 1000)).toThrow('counter_busy');
+    s = run(s, 'b', { type: 'endAssembly' }, T0 + 2000).state;
+    expect(() => run(s, 'c', { type: 'startShift' }, T0 + 3000)).not.toThrow();
+  });
+
+  it('просроченный заказ снимается и стоит репутации, денег не отнимает', () => {
+    let s = team();
+    s.rep = 3;
+    const o = acceptable(s);
+    s = run(s, 'a', { type: 'acceptOrder', id: o.id }, T0).state;
+    const money = s.money;
+    const later = advance(s, s.orders.active[0].deadline + 1000);
+    expect(later.orders.active.length).toBe(0);
+    expect(later.rep).toBe(2);
+    expect(later.money).toBeGreaterThanOrEqual(money);
+  });
+});
+
+describe('звёзды и инспектор', () => {
+  function ready(): CafeState {
+    let s: CafeState = { ...fresh('manager'), money: 20000 };
+    s = join(s, 'b', T0, 'barista');
+    s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
+    s.ratingRecent = Array(30).fill(0.95);
+    s.menu = DRINKS ? (Object.keys(DRINKS) as CafeState['menu']).slice(0, 8) : s.menu;
+    s.orders.completed = 1;
+    return s;
+  }
+
+  it('без выполненного чек-листа инспектора не позвать', () => {
+    const s = { ...fresh('manager'), money: 20000 };
+    expect(() => run(s, 'a', { type: 'inviteInspector' }, T0)).toThrow('stars_reqs');
+  });
+
+  it('инспектор приходит в следующую смену; без ошибок — звезда, цены и гости растут', () => {
+    let s = ready();
+    s = run(s, 'a', { type: 'inviteInspector' }, T0).state;
+    expect(s.money).toBe(20000 - 500);
+    expect(s.stars.pending).toBeTruthy();
+    const guests0 = guestsPerShift(s, T0);
+    const r = perfectShift(s, 'b', T0 + 1000);
+    expect(r.summary!.inspection?.pass).toBe(true);
+    expect(r.state.stars.n).toBe(1);
+    expect(r.state.stars.pending).toBeUndefined();
+    expect(guestsPerShift(r.state, T0)).toBe(Math.min(CONFIG.shiftGuestCap + 1, guests0 + 1));
+    const plan = run(r.state, 'b', { type: 'startShift' }, T0 + 5 * H).shiftPlan!;
+    expect(plan.priceMult).toBeCloseTo(1.04);
+  });
+
+  it('ошибка в напитке инспектора — звезды нет, повтор через сутки', () => {
+    let s = ready();
+    s = run(s, 'a', { type: 'inviteInspector' }, T0).state;
+    const started = run(s, 'b', { type: 'startShift' }, T0 + 1000);
+    const plan = started.shiftPlan!;
+    const k = plan.guests.findIndex((g) => g.inspector);
+    expect(k).toBeGreaterThanOrEqual(0);
+    const results: GuestResult[] = plan.guests.map((_, i) => ({ i, outcome: i === k ? 'wrong' : 'served', waitMs: 1000 }));
+    const r = run(started.state, 'b', { type: 'finishShift', results, cleanliness: 1 }, T0 + 60_000);
+    expect(r.summary!.inspection?.pass).toBe(false);
+    expect(r.summary!.inspection?.reasons).toContain('drink');
+    expect(r.state.stars.n).toBe(0);
+    expect(() => run(r.state, 'a', { type: 'inviteInspector' }, T0 + 2 * H)).toThrow('inspector_wait');
+    expect(() => run(r.state, 'a', { type: 'inviteInspector' }, T0 + 25 * H)).not.toThrow();
+  });
+
+  it('брошенная смена проверку не тратит', () => {
+    let s = ready();
+    s = run(s, 'a', { type: 'inviteInspector' }, T0).state;
+    s = run(s, 'b', { type: 'startShift' }, T0 + 1000).state;
+    s = run(s, 'b', { type: 'abandonShift' }, T0 + 2000).state;
+    expect(s.stars.pending).toBeTruthy();
   });
 });

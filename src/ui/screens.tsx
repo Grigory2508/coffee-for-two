@@ -51,6 +51,7 @@ import { BrandCard, ShopSheet } from './social';
 import { HallTab } from './hall';
 import { CafeArt, Coin, GuestHead, Img, StockIcon, UiIcon, WalletIcon } from './icons';
 import { describeLog, playerName, roleName, roomTitle, timeAgo, useGame } from './game';
+import { ActiveOrderCard, InspectorBanner, OrdersBoard, StarRow, StarsCard } from './orders';
 
 // ---------- общие куски ----------
 
@@ -407,7 +408,7 @@ function MenuToday({ compact }: { compact?: boolean }) {
 }
 
 /** Стойка — главная вкладка баристы. */
-export function CounterTab({ onStartShift }: { onStartShift: () => void }) {
+export function CounterTab({ onStartShift, onAssemble }: { onStartShift: () => void; onAssemble?: (id: string) => void }) {
   const { state, me, now } = useGame();
   const p = getPlayer(state, me.id)!;
   const counter = counterHolder(state, me.id, now);
@@ -437,6 +438,10 @@ export function CounterTab({ onStartShift }: { onStartShift: () => void }) {
           {catHere && <div class="small center">🐈 {t('catInCafe', { name: state.cat!.name })}</div>}
         </div>
       </div>
+      <InspectorBanner />
+      {state.orders.active.map((o) => (
+        <ActiveOrderCard o={o} onAssemble={onAssemble ? () => onAssemble(o.id) : undefined} />
+      ))}
       <RegularsTeaser />
       <MenuToday />
     </div>
@@ -444,19 +449,35 @@ export function CounterTab({ onStartShift }: { onStartShift: () => void }) {
 }
 
 /** Кофейня — общая информация: цель, лига, цифры, склад, истории, журнал. */
-export function CafeInfoTab() {
+export function CafeInfoTab({ onAssemble }: { onAssemble?: (id: string) => void } = {}) {
   const { state, me, now } = useGame();
   const [shop, setShop] = useState(false);
-  const [view, setView] = useState<'hall' | 'info'>('hall');
+  const [view, setView] = useState<'hall' | 'orders' | 'stars' | 'info'>('hall');
+  const offersN = state.orders?.offers.length ?? 0;
   const seg = (
     <div class="segmented">
-      {(['hall', 'info'] as const).map((v) => (
+      {(['hall', 'orders', 'stars', 'info'] as const).map((v) => (
         <button type="button" class={`seg ${view === v ? 'on' : ''}`} onClick={() => setView(v)}>
-          {t(v === 'hall' ? 'cafeViewHall' : 'cafeViewInfo')}
+          {t(v === 'hall' ? 'cafeViewHall' : v === 'orders' ? 'cafeViewOrders' : v === 'stars' ? 'cafeViewStars' : 'cafeViewInfo')}
+          {v === 'orders' && offersN > 0 && <i class="seg-badge">{offersN}</i>}
         </button>
       ))}
     </div>
   );
+  if (view === 'orders')
+    return (
+      <div class="tab">
+        {seg}
+        <OrdersBoard onAssemble={onAssemble} />
+      </div>
+    );
+  if (view === 'stars')
+    return (
+      <div class="tab">
+        {seg}
+        <StarsCard />
+      </div>
+    );
   if (view === 'hall')
     return (
       <div class="tab">
@@ -558,6 +579,21 @@ export function ShiftResult({ summary, total, onClose, onAgain, canAgain }: { su
           </span>
         ))}
       </div>
+      {summary.inspection && (
+        <div class={`card inspection-last ${summary.inspection.pass ? 'pass' : 'fail'}`}>
+          {summary.inspection.pass ? (
+            <>
+              <b>🎉 {t('inspectionPassed', { n: summary.inspection.stars })}</b>
+              <StarRow n={summary.inspection.stars} size={26} />
+            </>
+          ) : (
+            <>
+              <b>🕵 {t('inspectionFailed')}</b>
+              <div class="small">{summary.inspection.reasons.map((r) => t(`inspFail_${r}`)).join(' · ')}</div>
+            </>
+          )}
+        </div>
+      )}
       <div class="big-number">+{fmtNum(summary.earned)} 🪙</div>
       <div class="earn-break">
         <span>☕ {t('earnDrinks')} <b>{fmtNum(Math.max(0, summary.earned - summary.tips - summary.pastry - (summary.speedBonus ?? 0)))}</b></span>

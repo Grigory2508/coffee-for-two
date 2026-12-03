@@ -3141,3 +3141,44 @@ img.cat-portrait { width: 96px; height: auto; }
 .cup-tile.on .cup-price { color: #4f7a24; }
 .cup-tile:disabled:not(.on) { opacity: 0.7; }
 .daily-chip { font-family: inherit; cursor: pointer; }
+
+/* ---------- курьер, заказы, звёзды ---------- */
+.counter-row.order-row { display: flex; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 2px; }
+.counter-row.order-row .order-card { flex: 0 0 31%; scroll-snap-align: start; }
+.order-card.dessert-line { background: #fff3df; }
+.guest-face.order-face { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #fff7ea; }
+.order-top { gap: 8px; }
+.order-client { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-bubble { align-items: flex-start; }
+.batch-bubble .ship-btn { margin-top: 4px; white-space: nowrap; }
+.order-card-big .order-head, .offer .order-head { display: flex; align-items: center; gap: 8px; }
+.order-icon { font-size: 26px; line-height: 1; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: #fff3df; border: 2px solid var(--outline); flex: none; }
+.badge-big { margin-left: 6px; font-size: 10px; font-weight: 900; padding: 1px 6px; border-radius: 8px; background: #f3c35b; color: var(--coffee); vertical-align: middle; }
+.order-deadline { font-size: 12px; font-weight: 800; white-space: nowrap; }
+.order-deadline.soon { color: var(--bad, #c0533a); }
+.order-progress { position: relative; height: 22px; border-radius: 11px; border: 2px solid var(--outline); background: var(--paper); overflow: hidden; margin: 8px 0 6px; }
+.order-progress .op-fill { position: absolute; inset: 0 auto 0 0; background: #b9dd8f; }
+.order-progress span { position: relative; display: block; text-align: center; font-size: 12px; font-weight: 900; line-height: 18px; }
+.order-lines { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0; }
+.order-line { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; }
+.order-line.done { opacity: 0.5; text-decoration: line-through; }
+.ok-note { color: var(--ok); font-weight: 700; margin-bottom: 6px; }
+.warn-note { color: #b0612a; font-weight: 700; margin: 4px 0 6px; }
+.offer { border-top: 2px dashed var(--line); padding: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.offer:first-of-type { border-top: 0; }
+.offer.big .order-icon { background: #fde6a8; }
+.offer-reward { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+.offer-reward .strike { text-decoration: line-through; }
+.orders-stats { margin-top: 6px; flex-wrap: wrap; }
+.star-row i { font-style: normal; color: #d9cbb8; letter-spacing: 1px; }
+.star-row i.on { color: #f0b429; text-shadow: 0 1px 0 #a36d10; }
+.stars-big { text-align: center; margin: 4px 0; }
+.star-checks { list-style: none; padding: 0; margin: 4px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.star-checks li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.star-checks li.ok { color: var(--ok); }
+.inspection-last { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.inspection-last.pass { background: #eef6e2; }
+.inspection-last.fail { background: #fbe9e1; }
+.inspector-banner { background: #f6ecff; font-weight: 700; font-size: 14px; }
+.seg { position: relative; }
+.seg-badge { position: absolute; top: -6px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #e0664a; color: #fff; font-style: normal; font-size: 10px; font-weight: 900; line-height: 16px; }

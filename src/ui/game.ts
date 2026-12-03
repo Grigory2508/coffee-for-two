@@ -2,6 +2,7 @@ import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import { HALL_BY_ID, HALL_FLOOR_BY_ID, HALL_WALL_BY_ID, CAFE_DECOR_BY_ID, CAFE_SLOTS, DECOR_BY_ID, DRINKS, MARKETING, REGULARS, ROLES, ROOMS, STOCK_PACKS, type DrinkId, type MarketingId, type RegularId, type Role, type StockId, type CafeSlot, CUP_DESIGNS, VESSELS, type Vessel, type CupDesign } from '../core/content';
 import type { ApplyResult } from '../core/engine';
+import { ORDER_CLIENTS, type ClientId } from '../core/orders';
 import type { CafeState, Command, LogEntry } from '../core/types';
 import { L, t } from '../i18n';
 import type { Backend } from '../net/backend';
@@ -65,6 +66,7 @@ export function describeLog(s: CafeState, e: LogEntry): string {
     text: String(p.text ?? ''),
     role: p.role ? roleName(String(p.role) as Role).toLowerCase() : '',
     room: p.room ? roomTitle(s, String(p.room), '') : '',
+    client: p.client && ORDER_CLIENTS[p.client as ClientId] ? L(ORDER_CLIENTS[p.client as ClientId].name) : '',
     gift: p.kind === 'gift' ? t('giftWordGift') : p.kind === 'postcard' ? t('giftWordPostcard') : '',
   }).replace(/\s+/g, ' ').trim();
 }

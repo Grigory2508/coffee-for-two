@@ -4,6 +4,7 @@ import type { CafeState, LogEntry } from '../_shared/core/types.ts';
 import { insert, select, update } from '../_shared/db.ts';
 import { applyCommand, bankGems } from '../_shared/cafe.ts';
 import { GEM_PACKS } from '../_shared/core/content.ts';
+import { ORDER_CLIENTS, type ClientId } from '../_shared/core/orders.ts';
 import { botApi } from '../_shared/telegram.ts';
 
 const TOKEN = Deno.env.get('BOT_TOKEN')!;
@@ -83,6 +84,24 @@ function describe(s: CafeState, e: LogEntry, lang: Lang): string | null {
       return ru ? `${p.name} проголодался и сидит у миски 🐈` : `${p.name} is hungry and sitting by the bowl 🐈`;
     case 'stock_low':
       return ru ? 'Продукты на исходе 📦' : 'Supplies are running low 📦';
+    case 'order_accepted': {
+      const c = ORDER_CLIENTS[p.client as ClientId]?.name[lang] ?? '';
+      return ru ? `${who} взял(а) заказ: ${c}, ${p.n} поз. — его можно собирать на стойке 📦` : `${who} took an order: ${c}, ${p.n} items — assemble it at the counter 📦`;
+    }
+    case 'order_done': {
+      const c = ORDER_CLIENTS[p.client as ClientId]?.name[lang] ?? '';
+      return ru ? `Заказ для «${c}» выполнен: +${p.reward} 🪙` : `Order for ${c} complete: +${p.reward} 🪙`;
+    }
+    case 'order_expired': {
+      const c = ORDER_CLIENTS[p.client as ClientId]?.name[lang] ?? '';
+      return ru ? `Не успели заказ для «${c}» 😔` : `Missed the order for ${c} 😔`;
+    }
+    case 'inspector_invited':
+      return ru ? `${who} пригласил(а) инспектора — он придёт в следующую смену 🕵` : `${who} invited the inspector — they come on the next shift 🕵`;
+    case 'star_gained':
+      return ru ? `Инспектор доволен: у кофейни ${p.n} ★ 🎉` : `The inspector is pleased: the café has ${p.n} ★ 🎉`;
+    case 'inspection_failed':
+      return ru ? 'Инспектор ушёл недовольным — звезды пока нет' : 'The inspector left unhappy — no star yet';
     case 'cat_adopted':
       return ru ? `У вас котёнок: ${p.name} 🐈` : `You adopted a kitten: ${p.name} 🐈`;
     default:
