@@ -3,7 +3,9 @@
 // что накопилось, пока он не заходил (зарплата со смен коллег).
 // Перед командой кофейни кошелёк и опыт героя «вливаются» в игрока, после — забираются обратно.
 import { apply, getPlayer, level, type ApplyResult } from './engine.ts';
-import type { CafeState, Command, PlayerId } from './types.ts';
+import type { CafeState, Command, HomeRoom, PlayerId } from './types.ts';
+import { GameError } from './types.ts';
+import { invAdd, invTake, itemDef } from './items.ts';
 
 export interface HeroCafe {
   code: string;
@@ -36,6 +38,8 @@ export interface HeroState {
   equip: Record<string, string>;
   /** Дом героя: слот → uid. */
   home: Record<string, string>;
+  /** Дом героя как комната: открыт ли, сколько вложено, обои. Без поля — ещё не переносили из кофейни. */
+  room?: { open: boolean; fund: number; wallpaper?: string; wallpapers?: string[] };
   /** Питомец героя. */
   pet: null | { kind: 'cat' | 'dog'; skin: number; name: string; fedAt: number; pettedAt: number; adoptedAt: number };
   /** Серия ежедневных входов и сундучки. */
@@ -118,14 +122,75 @@ export function sweepHero(s: CafeState, h: HeroState, at: number) {
   h.updatedAt = at;
 }
 
+// ---------- дом героя ↔ личная комната в кофейне ----------
+// Источник правды — герой. В кофейне лежит зеркало (bed:<id>), чтобы движок считал бодрость и счастье,
+// пока игрок не заходит. Перед командой зеркало переписывается из героя, после — изменения забираются.
+
+const bedKey = (h: HeroState) => `bed:${h.id}`;
+
+/** Записать дом героя в комнату кофейни (если она есть и дом уже перенесён). */
+export function injectHome(s: CafeState, h: HeroState): boolean {
+  const r = s.home?.rooms[bedKey(h)];
+  if (!r || !h.room) return false;
+  const ids = new Set<string>();
+  for (const it of h.inv) if (itemDef(it.id)?.place.includes('home')) ids.add(it.id);
+  r.owned = [...ids];
+  const placed: HomeRoom['placed'] = {};
+  for (const [slot, uid] of Object.entries(h.home)) {
+    const it = h.inv.find((x) => x.uid === uid);
+    if (it) (placed as Record<string, string>)[slot] = it.id;
+  }
+  r.placed = placed;
+  r.open = h.room.open;
+  r.fund = h.room.fund;
+  r.wallpaper = h.room.wallpaper;
+  r.wallpapers = h.room.wallpapers;
+  return true;
+}
+
+/** Забрать комнату кофейни в дом героя: новые покупки становятся вещами, расстановка — слотами. */
+export function sweepHome(s: CafeState, h: HeroState) {
+  const r = s.home?.rooms[bedKey(h)];
+  if (!r) return;
+  for (const id of r.owned) {
+    if (!h.inv.some((x) => x.id === id)) invAdd(h, id, 1, Infinity);
+  }
+  // Дом ещё не переносили: то, что герой расставил без кофейни, сохраняем
+  const home: Record<string, string> = h.room ? {} : { ...h.home };
+  for (const [slot, id] of Object.entries(r.placed)) {
+    const it = h.inv.find((x) => x.id === id);
+    if (it && id) home[slot] = it.uid;
+  }
+  h.home = home;
+  h.room = { open: r.open, fund: r.fund, wallpaper: r.wallpaper, wallpapers: r.wallpapers };
+}
+
 /** Команда кофейни с героем: влить → выполнить → забрать. Для клиента и сервера одинаково. */
-export function applyWithHero(s: CafeState, h: HeroState, cmd: Command, at: number): { res: ApplyResult; hero: HeroState } {
-  const hero = structuredClone(h);
+export function applyWithHero(s: CafeState, h: HeroState, cmd0: Command, at: number): { res: ApplyResult; hero: HeroState } {
+  const hero = migrateHero(structuredClone(h));
   const before = structuredClone(s);
+  let cmd = cmd0;
+  if (cmd.type === 'receiveItem') throw new GameError('bad_command');
+  if (cmd.type === 'giftItem') {
+    // Подарок кофейне: вещь уходит из инвентаря героя в зал или комнату отдыха
+    const it = hero.inv.find((x) => x.uid === (cmd0 as { uid: string }).uid);
+    const def = it && itemDef(it.id);
+    if (!it || !def) throw new GameError('no_item');
+    if (!def.place.includes('hall') && !def.place.includes('rest')) throw new GameError('bad_item');
+    if (Object.values(hero.home).includes(it.uid) || Object.values(hero.equip).includes(it.uid)) throw new GameError('item_placed');
+    invTake(hero, it.uid);
+    cmd = { type: 'receiveItem', id: it.id };
+  }
   const pending = getPlayer(before, hero.id)?.wallet ?? 0;
   injectHero(before, hero);
+  const homeIn = injectHome(before, hero);
   const res = apply(before, { actor: hero.id, at, cmd });
-  if (getPlayer(res.state, hero.id)) sweepHero(res.state, hero, at);
+  if (getPlayer(res.state, hero.id)) {
+    sweepHero(res.state, hero, at);
+    // Только что вступил: комната кофейни пустая — пишем в неё дом героя; дом ещё не переносили — берём из кофейни
+    if (!homeIn && hero.room) injectHome(res.state, hero);
+    else sweepHome(res.state, hero);
+  }
   else {
     // Игрок ушёл из кофейни этой командой: накопленная там зарплата остаётся с героем
     hero.wallet += Math.max(0, pending);

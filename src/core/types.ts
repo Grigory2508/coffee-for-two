@@ -183,7 +183,9 @@ export type LogKind =
   | 'order_expired'
   | 'level_requested'
   | 'level_up'
-  | 'level_failed';
+  | 'level_failed'
+  | 'item_sold'
+  | 'item_gifted';
 
 export interface LogEntry {
   id: number;
@@ -311,6 +313,9 @@ export type Command =
   | { type: 'placeDecor'; slot: DecorSlot; id: string | null; room?: string }
   | { type: 'setWallpaper'; id: string; room?: string }
   | { type: 'contributeRoom'; room: string; amount: number }
+  | { type: 'sellItem'; id: string }
+  | { type: 'giftItem'; uid: string }
+  | { type: 'receiveItem'; id: string }
   | { type: 'transferToBudget'; amount: number }
   | { type: 'buyCatFood' }
   | { type: 'sendGift'; to: PlayerId; kind: 'postcard' | 'gift'; text?: string }

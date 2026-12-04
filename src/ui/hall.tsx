@@ -264,7 +264,7 @@ export function HallTab() {
   const [slot, setSlot] = useState<HallSlot | 'wall' | 'floor'>('table1');
   const hall = state.hall;
   // зал обставляет любой сотрудник (Гриша, 16.11); деньги — из бюджета кофейни
-  const canEdit = !!state.players.find((p) => p.id === me.id && !p.isNpc);
+  const canEdit = !!state.players.find((p) => p.id === me.id && !p.isNpc && p.role === 'manager');
   const eff = slotEffects(state);
   const items = slot === 'wall' || slot === 'floor' ? [] : HALL_ITEMS.filter((d) => d.slot === slot);
   return (

@@ -236,13 +236,14 @@ describe('смена', () => {
     expect(r.state.marketing!.shiftsLeft).toBe(2);
   });
 
-  it('зал: обставляет любой сотрудник из бюджета, гости терпеливее и довольнее', () => {
+  it('зал: обставляет управляющий из бюджета, гости терпеливее и довольнее', () => {
     let s = join(fresh('barista'));
     s.money = 5000;
     expect(s.hall.placed).toMatchObject({ window1: 'window1-0', window2: 'window2-0', table1: 'table1-0' });
     const before = slotEffects(s);
-    // бариста тоже может обставлять зал
-    s = run(s, 'a', { type: 'buyHall', id: 'shelf-0' }, T0).state;
+    // бариста зал не обставляет
+    expect(() => run(s, 'a', { type: 'buyHall', id: 'shelf-0' }, T0)).toThrow('wrong_role');
+    s = run(s, 'b', { type: 'buyHall', id: 'shelf-0' }, T0).state;
     expect(s.money).toBe(5000 - 200);
     s.money = 5000;
     s = run(s, 'b', { type: 'buyHall', id: 'plant-2' }, T0).state;
@@ -949,5 +950,69 @@ describe('герой', () => {
     const left = applyWithHero(s, hb, { type: 'leaveCafe' }, T0 + 2 * H);
     expect(left.hero.wallet).toBe(before);
     expect(left.hero.cafes.some((c) => c.to)).toBe(true);
+  });
+});
+
+describe('предметы и инвентари', () => {
+  it('герой покупает мебель, ставит в дом, продаёт за половину; дом переезжает с героем', async () => {
+    const { applyWithHero, newHero } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    let h = newHero('b', 'B', T0);
+    h.wallet = 2000;
+    h = applyHero(h, { type: 'heroBuy', id: 'bed-0' }, T0).hero;
+    expect(h.wallet).toBe(2000 - 450);
+    const bed = h.inv[0];
+    h = applyHero(h, { type: 'heroPlace', uid: bed.uid, slot: 'bed' }, T0).hero;
+    expect(h.home.bed).toBe(bed.uid);
+    expect(() => applyHero(h, { type: 'heroSell', uid: bed.uid }, T0)).toThrow('item_placed');
+    expect(() => applyHero(h, { type: 'heroPlace', uid: bed.uid, slot: 'desk' }, T0)).toThrow('bad_slot');
+    // вступает в кофейню — кровать появляется в его комнате
+    let s = join(fresh('manager'), 'b', T0, 'barista');
+    let r = applyWithHero(s, h, { type: 'seen' }, T0);
+    s = r.res.state;
+    h = r.hero;
+    expect(h.room).toBeTruthy();
+    // покупка через кофейню (личный кошелёк) становится вещью героя
+    s.home.rooms['bed:b'].open = true;
+    h.room!.open = true;
+    r = applyWithHero(s, h, { type: 'buyDecor', id: 'lamp-0', room: 'bed:b' }, T0 + 1000);
+    s = r.res.state;
+    h = r.hero;
+    expect(h.inv.some((x) => x.id === 'lamp-0')).toBe(true);
+    expect(Object.keys(h.home).sort()).toEqual(['bed', 'lamp']);
+    // ушёл — дом с ним, в кофейне комнаты больше нет
+    r = applyWithHero(s, h, { type: 'leaveCafe' }, T0 + 2000);
+    expect(r.res.state.home.rooms['bed:b']).toBeUndefined();
+    expect(r.hero.inv.length).toBe(2);
+    // продажа за половину
+    const lamp = r.hero.inv.find((x) => x.id === 'lamp-0')!;
+    let h2 = applyHero(r.hero, { type: 'heroUnplace', slot: 'lamp' }, T0).hero;
+    const w = h2.wallet;
+    h2 = applyHero(h2, { type: 'heroSell', uid: lamp.uid }, T0).hero;
+    expect(h2.wallet).toBe(w + 70);
+  });
+
+  it('подарок кофейне и продажа вещей кофейни управляющим', async () => {
+    const { applyWithHero, newHero } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    const { cafeInventory } = await import('./engine');
+    let s = join(fresh('manager'), 'b', T0, 'barista');
+    let h = newHero('b', 'B', T0);
+    h.wallet = 2000;
+    h = applyHero(h, { type: 'heroBuy', id: 'plant-1' }, T0).hero; // растение для гостиной
+    h = applyHero(h, { type: 'heroUnplace', slot: 'plant' }, T0).hero; // встало в дом — убираем
+    const plant = h.inv[0];
+    expect(() => run(s, 'b', { type: 'receiveItem', id: 'plant-1' } as never, T0)).not.toThrow(); // движок принимает…
+    expect(() => applyWithHero(s, h, { type: 'receiveItem', id: 'plant-1' } as never, T0)).toThrow('bad_command'); // …но клиент прислать не может
+    const r = applyWithHero(s, h, { type: 'giftItem', uid: plant.uid }, T0);
+    s = r.res.state;
+    expect(r.hero.inv.length).toBe(0);
+    expect(s.home.rooms.hall.owned).toContain('plant-1');
+    expect(cafeInventory(s)).toContain('plant-1');
+    expect(() => run(s, 'b', { type: 'sellItem', id: 'plant-1' }, T0)).toThrow('wrong_role');
+    const m = s.money;
+    s = run(s, 'a', { type: 'sellItem', id: 'plant-1' }, T0).state;
+    expect(s.money).toBe(m + Math.floor(200 * 0.5));
+    expect(s.home.rooms.hall.owned).not.toContain('plant-1');
   });
 });

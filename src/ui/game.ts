@@ -1,3 +1,4 @@
+import { itemDef } from '../core/items';
 import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import { HALL_BY_ID, HALL_FLOOR_BY_ID, HALL_WALL_BY_ID, CAFE_DECOR_BY_ID, CAFE_SLOTS, DECOR_BY_ID, DRINKS, MARKETING, REGULARS, ROLES, ROOMS, STOCK_PACKS, type DrinkId, type MarketingId, type RegularId, type Role, type StockId, type CafeSlot, CUP_DESIGNS, VESSELS, type Vessel, type CupDesign } from '../core/content';
@@ -54,6 +55,7 @@ function itemName(kind: string, id: string): string {
     return VESSELS[v] && CUP_DESIGNS[d] ? `${L(VESSELS[v].name)} · ${L(CUP_DESIGNS[d].name).toLowerCase()}` : id;
   }
   if (kind === 'marketing_launched') return L(MARKETING[id as MarketingId]?.name ?? { ru: id, en: id });
+  if (kind === 'item_sold' || kind === 'item_gifted') return L(itemDef(id)?.name ?? { ru: id, en: id });
   if (kind === 'regular_story') return L(REGULARS[id as RegularId]?.name ?? { ru: id, en: id });
   return id;
 }

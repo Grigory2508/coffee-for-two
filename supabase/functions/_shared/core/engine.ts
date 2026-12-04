@@ -48,8 +48,11 @@ import {
   type RegularId,
   type Role,
   type StockId,
+  type Vessel,
+  type CupDesign,
 } from './content.ts';
 import { hashString, mulberry32, pick } from './rng.ts';
+import { itemDef, sellPrice } from './items.ts';
 import { ALT_MILK_LEVEL, LEVELS, LEVEL_FEE, LEVEL_MAX, ORDER_CLIENTS, drinkLevel, examDrinks, examExtra, genOffers, newOrders, orderSlots, type LevelCheck, type Order } from './orders.ts';
 import {
   GameError,
@@ -307,6 +310,52 @@ export function roomOrder(s: CafeState, meId: PlayerId): string[] {
   const mine = beds.filter((k) => k === `bed:${meId}`);
   const others = beds.filter((k) => k !== `bed:${meId}`);
   return ['hall', 'kitchen', ...mine, ...others].filter((k) => keys.includes(k));
+}
+
+/** Где лежит вещь кофейни (зал, общие комнаты, посуда) и стоит ли она в слоте. */
+export function cafeItemWhere(s: CafeState, id: string): { placed: boolean; remove: () => void } | null {
+  const drop = (arr: string[]) => () => {
+    const i = arr.indexOf(id);
+    if (i >= 0) arr.splice(i, 1);
+  };
+  if (id.startsWith('hall:')) {
+    const hid = id.slice(5);
+    if (!s.hall.owned.includes(hid)) return null;
+    return {
+      placed: Object.values(s.hall.placed).includes(hid),
+      remove: () => {
+        s.hall.owned = s.hall.owned.filter((x) => x !== hid);
+      },
+    };
+  }
+  for (const key of ['hall', 'kitchen']) {
+    const r = s.home?.rooms[key];
+    if (r?.owned.includes(id)) return { placed: Object.values(r.placed).includes(id), remove: drop(r.owned) };
+  }
+  if (id.startsWith('cup:')) {
+    const key = id.slice(4);
+    const [v, d] = key.split('-') as [Vessel, CupDesign];
+    if (s.cups.owned.includes(key)) return { placed: s.cups.active[v] === d, remove: drop(s.cups.owned) };
+  }
+  return null;
+}
+
+/** Инвентарь кофейни: вещи, которые есть, но не выставлены. */
+export function cafeInventory(s: CafeState): string[] {
+  const out: string[] = [];
+  const placedHall = new Set(Object.values(s.hall.placed));
+  for (const id of s.hall.owned) if (!placedHall.has(id)) out.push(`hall:${id}`);
+  for (const key of ['hall', 'kitchen']) {
+    const r = s.home?.rooms[key];
+    if (!r) continue;
+    const pl = new Set(Object.values(r.placed));
+    for (const id of r.owned) if (!pl.has(id)) out.push(id);
+  }
+  for (const key of s.cups.owned) {
+    const [v, d] = key.split('-') as [Vessel, CupDesign];
+    if (s.cups.active[v] !== d) out.push(`cup:${key}`);
+  }
+  return out;
 }
 
 function getRoom(s: CafeState, key: string | undefined): HomeRoom {
@@ -1139,6 +1188,8 @@ function removePlayer(s: CafeState, playerId: PlayerId, at: number) {
   if (idx < 0) return;
   s.players.splice(idx, 1);
   delete s.activeShifts[playerId];
+  // Дом уходит вместе с героем
+  if (s.home?.rooms) delete s.home.rooms[`bed:${playerId}`];
   if (s.office?.by === playerId) s.office = null;
   if (s.swap && (s.swap.by === playerId || s.swap.with === playerId)) s.swap = null;
   for (const a of s.applications) a.approvals = a.approvals.filter((x) => x !== playerId);
@@ -1306,7 +1357,8 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       break;
     }
     case 'buyHall': {
-      // Зал обставляет любой сотрудник из бюджета кофейни
+      // Зал обставляет управляющий из бюджета кофейни
+      requireRole(p, 'manager');
       const item = HALL_BY_ID[cmd.id];
       if (!item) throw new GameError('bad_item');
       if (s.hall.owned.includes(item.id)) throw new GameError('owned');
@@ -1319,6 +1371,7 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       break;
     }
     case 'placeHall': {
+      requireRole(p, 'manager');
       if (cmd.id === null) {
         if (cmd.slot === 'window1' || cmd.slot === 'window2') throw new GameError('bad_item'); // без окна нельзя
         delete s.hall.placed[cmd.slot];
@@ -1331,6 +1384,7 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
     }
     case 'setHallWall':
     case 'setHallFloor': {
+      requireRole(p, 'manager');
       const wall = cmd.type === 'setHallWall';
       const item = wall ? HALL_WALL_BY_ID[cmd.id] : HALL_FLOOR_BY_ID[cmd.id];
       if (!item) throw new GameError('bad_item');
@@ -1542,6 +1596,7 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       break;
     }
     case 'buyCups': {
+      requireRole(p, 'manager');
       // Посуда — покупка, а не работа: силы не тратит
       const cost = CUP_COST[cmd.vessel]?.[cmd.design];
       if (cost === undefined) throw new GameError('bad_item');
@@ -1557,6 +1612,7 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       break;
     }
     case 'setCups': {
+      requireRole(p, 'manager');
       if (!CUP_COST[cmd.vessel]?.[cmd.design] && cmd.design !== 'solid') throw new GameError('bad_item');
       if (!s.cups.owned.includes(cupKey(cmd.vessel, cmd.design))) throw new GameError('bad_item');
       s.cups.active[cmd.vessel] = cmd.design;
@@ -1754,6 +1810,39 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       }
       break;
     }
+    case 'sellItem': {
+      // Продать вещь кофейни за половину цены — только управляющий, только не выставленную
+      requireRole(p, 'manager');
+      const price = sellPrice(cmd.id);
+      if (price <= 0) throw new GameError('bad_item');
+      const where = cafeItemWhere(s, cmd.id);
+      if (!where) throw new GameError('no_item');
+      if (where.placed) throw new GameError('item_placed');
+      syncAll(s, at);
+      where.remove();
+      s.money += price;
+      addLog(s, at, actor, 'item_sold', { id: cmd.id, amount: price });
+      break;
+    }
+    case 'receiveItem': {
+      // Подарок героя кофейне (приходит только через applyWithHero, клиент прислать не может)
+      const def = itemDef(cmd.id);
+      if (!def) throw new GameError('bad_item');
+      if (def.place.includes('hall')) {
+        const hid = def.id.replace(/^hall:/, '');
+        if (s.hall.owned.includes(hid)) throw new GameError('owned');
+        s.hall.owned.push(hid);
+      } else if (def.place.includes('rest')) {
+        const key = (ROOM_SLOTS.hall as string[]).includes(def.slot) ? 'hall' : 'kitchen';
+        const room = getRoom(s, key);
+        if (room.owned.includes(def.id)) throw new GameError('owned');
+        room.owned.push(def.id);
+      } else throw new GameError('bad_item');
+      addLog(s, at, actor, 'item_gifted', { id: def.id });
+      break;
+    }
+    case 'giftItem':
+      throw new GameError('bad_command');
     case 'transferToBudget': {
       const amount = Math.floor(Number(cmd.amount) || 0);
       if (amount <= 0) throw new GameError('bad_amount');

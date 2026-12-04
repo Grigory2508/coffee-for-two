@@ -52,7 +52,7 @@ import { HallTab } from './hall';
 import { CafeArt, Coin, GuestHead, Img, StockIcon, UiIcon, WalletIcon } from './icons';
 import { describeLog, playerName, roleName, roomTitle, timeAgo, useGame } from './game';
 import { ActiveOrderCard, InspectorBanner, LevelCard, OrdersBoard, StarRow } from './orders';
-import { HeroCardSheet } from './hero';
+import { CafeInventory, HeroCardSheet } from './hero';
 import { drinkLevel } from '../core/orders';
 
 // ---------- общие куски ----------
@@ -1011,6 +1011,8 @@ function GrowthSeg() {
       </div>
 
       <CupsCard />
+
+      <CafeInventory />
 
       <div class="card">
         <div class="card-title">📣 {t('marketingTitle')}</div>
