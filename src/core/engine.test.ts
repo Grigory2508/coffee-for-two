@@ -924,3 +924,30 @@ describe('уровень кофейни и экзамен инспектора',
     expect(m.level).toBe(2); // трое не помещаются в 1-й уровень (2 человека)
   });
 });
+
+describe('герой', () => {
+  it('кошелёк и опыт уходят в героя и остаются при уходе из кофейни', async () => {
+    const { applyWithHero, newHero, walletOf } = await import('./hero');
+    let s = join(fresh('manager'), 'b', T0, 'barista');
+    s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
+    let hb = newHero('b', 'B', T0);
+    const started = applyWithHero(s, hb, { type: 'startShift' }, T0);
+    s = started.res.state;
+    hb = started.hero;
+    const plan = started.res.shiftPlan!;
+    const results: GuestResult[] = plan.guests.map((_, i) => ({ i, outcome: 'served', waitMs: 1000 }));
+    const fin = applyWithHero(s, hb, { type: 'finishShift', results, cleanliness: 1 }, T0 + 60_000);
+    s = fin.res.state;
+    hb = fin.hero;
+    expect(hb.wallet).toBeGreaterThan(0);
+    expect(hb.xp.barista).toBeGreaterThan(0);
+    expect(getPlayer(s, 'b')!.wallet).toBe(0);
+    // управляющий получил свою долю — она ждёт его в кофейне, пока он не зайдёт
+    const ha = newHero('a', 'A', T0);
+    expect(walletOf(ha, s)).toBeGreaterThan(0);
+    const before = hb.wallet;
+    const left = applyWithHero(s, hb, { type: 'leaveCafe' }, T0 + 2 * H);
+    expect(left.hero.wallet).toBe(before);
+    expect(left.hero.cafes.some((c) => c.to)).toBe(true);
+  });
+});

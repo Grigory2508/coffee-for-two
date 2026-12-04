@@ -1,6 +1,8 @@
 // Общие серверные операции с кофейней: чтение, применение команды с блокировкой по версии,
 // банк самоцветов (самоцветы личные и не пропадают при уходе из кофейни).
 import { apply, migrate } from './core/engine.ts';
+import { applyWithHero, type HeroState } from './core/hero.ts';
+import { loadHero, saveHero } from './hero.ts';
 import { GameError, type CafeState, type Command } from './core/types.ts';
 import { insert, select, update } from './db.ts';
 
@@ -28,6 +30,26 @@ export async function applyCommand(code: string, actor: string, cmd: Command) {
     const r = apply(row.state, { actor, at: Date.now(), cmd });
     const updated = await update<CafeRow>('cafes', `code=eq.${code}&version=eq.${row.version}`, cafeColumns(r.state));
     if (updated.length) return r;
+  }
+  throw new GameError('conflict');
+}
+
+/** Команда кофейни от игрока: кошелёк и опыт героя вливаются в игрока и забираются обратно. */
+export async function applyCommandWithHero(code: string, userId: number, name: string, cmd: Command) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = await getCafe(code);
+    if (!row) throw new GameError('cafe_not_found');
+    const { hero, version } = await loadHero(userId, name);
+    const { res, hero: next } = applyWithHero(row.state, hero, cmd, Date.now());
+    const updated = await update<CafeRow>('cafes', `code=eq.${code}&version=eq.${row.version}`, cafeColumns(res.state));
+    if (!updated.length) continue;
+    // Кофейня записана; героя пишем с повтором — его меняет только сам игрок
+    if (!(await saveHero(userId, next, version))) {
+      const again = await loadHero(userId, name);
+      next.wallet += again.hero.wallet - hero.wallet;
+      await saveHero(userId, next, again.version);
+    }
+    return { ...res, hero: next as HeroState };
   }
   throw new GameError('conflict');
 }

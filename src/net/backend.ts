@@ -3,6 +3,8 @@ import { dayKey, weekId } from '../core/engine';
 import { hashString, mulberry32 } from '../core/rng';
 import { apply, createCafe, migrate, type ApplyResult } from '../core/engine';
 import { peekOf, type CafePeek } from '../core/peek';
+import { applyWithHero, heroCard, migrateHero, newHero, noteCafe, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
+import { applyHero } from '../core/heroRules';
 import { GameError, type CafeState, type Command } from '../core/types';
 import { now } from '../platform/clock';
 import { config } from '../platform/config';
@@ -20,7 +22,13 @@ export interface Backend {
   enter(invite: Invite): Promise<CafeState | null>;
   /** Короткая информация о кофейне для экрана приглашения. */
   peek(invite: Invite): Promise<CafePeek | null>;
-  send(cmd: Command): Promise<ApplyResult>;
+  send(cmd: Command): Promise<ApplyResult & { hero?: HeroState }>;
+  /** Герой игрока — есть всегда, даже без кофейни. */
+  hero(): Promise<HeroState>;
+  /** Команда героя: покупки, инвентарь, дом, питомец, сундучки, Кубок. */
+  heroSend(cmd: HeroCommand): Promise<HeroResult>;
+  /** Карточка чужого героя. */
+  heroCard(player: string): Promise<HeroCard | null>;
   subscribe(cb: (s: CafeState) => void): () => void;
   leave(): Promise<void>;
   /** Рейтинги кофеен: сегодня, неделя, всё время. */
@@ -97,6 +105,7 @@ export function parseInviteParam(p: string | null): Invite | null {
 // ---------- локальный режим: localStorage + BroadcastChannel ----------
 
 const cafeKey = (code: string) => `cft:cafe:${code}`;
+const heroKey = (id: string) => `cft:hero:${id}`;
 const memberKey = (id: string) => `cft:member:${id}`;
 
 export class LocalBackend implements Backend {
@@ -125,6 +134,35 @@ export class LocalBackend implements Backend {
     return localStorage.getItem(memberKey(this.me.id));
   }
 
+  private readHero(id = this.me.id): HeroState | null {
+    const raw = localStorage.getItem(heroKey(id));
+    return raw ? migrateHero(JSON.parse(raw) as HeroState) : null;
+  }
+
+  private writeHero(h: HeroState) {
+    localStorage.setItem(heroKey(h.id), JSON.stringify(h));
+  }
+
+  async hero() {
+    let h = this.readHero();
+    if (!h) {
+      h = newHero(this.me.id, this.me.name, now());
+      this.writeHero(h);
+    }
+    return h;
+  }
+
+  async heroSend(cmd: HeroCommand) {
+    const r = applyHero(await this.hero(), cmd, now());
+    this.writeHero(r.hero);
+    return r;
+  }
+
+  async heroCard(player: string) {
+    const h = this.readHero(player);
+    return h ? heroCard(h) : null;
+  }
+
   async load() {
     const code = this.myCode();
     if (!code) return null;
@@ -140,6 +178,9 @@ export class LocalBackend implements Backend {
     const s = createCafe({ code: newCafeCode(), owner: { id: this.me.id, name: this.me.name }, role, npcName, cafeName, logo, now: now() });
     this.write(s);
     localStorage.setItem(memberKey(this.me.id), s.code);
+    const h = await this.hero();
+    noteCafe(h, s, now());
+    this.writeHero(h);
     return s;
   }
 
@@ -174,9 +215,10 @@ export class LocalBackend implements Backend {
     if (!code) throw new GameError('no_cafe');
     const s = this.read(code);
     if (!s) throw new GameError('cafe_not_found');
-    const r = apply(s, { actor: this.me.id, at: now(), cmd });
-    this.write(r.state);
-    return r;
+    const { res, hero } = applyWithHero(s, await this.hero(), cmd, now());
+    this.write(res.state);
+    this.writeHero(hero);
+    return { ...res, hero };
   }
 
   subscribe(cb: (s: CafeState) => void) {
@@ -254,10 +296,31 @@ export class RemoteBackend implements Backend {
     return data as T;
   }
 
+  private lastHero: HeroState | null = null;
+
   async load() {
-    const r = await this.call<{ state: CafeState | null }>({ op: 'load' });
+    const r = await this.call<{ state: CafeState | null; hero?: HeroState }>({ op: 'load' });
     this.last = r.state;
+    if (r.hero) this.lastHero = r.hero;
     return r.state;
+  }
+
+  async hero() {
+    if (this.lastHero) return this.lastHero;
+    const r = await this.call<{ hero: HeroState }>({ op: 'hero' });
+    this.lastHero = r.hero;
+    return r.hero;
+  }
+
+  async heroSend(cmd: HeroCommand) {
+    const r = await this.call<HeroResult>({ op: 'heroCmd', cmd });
+    this.lastHero = r.hero;
+    return r;
+  }
+
+  async heroCard(player: string) {
+    const r = await this.call<{ card: HeroCard | null }>({ op: 'heroCard', player });
+    return r.card;
   }
 
   async create(cafeName: string, npcName: string, role: Role, logo?: Logo) {
@@ -284,8 +347,9 @@ export class RemoteBackend implements Backend {
   }
 
   async send(cmd: Command) {
-    const r = await this.call<ApplyResult>({ op: 'cmd', cmd, version: this.last?.version });
+    const r = await this.call<ApplyResult & { hero?: HeroState }>({ op: 'cmd', cmd, version: this.last?.version });
     this.last = r.state;
+    if (r.hero) this.lastHero = r.hero;
     return r;
   }
 

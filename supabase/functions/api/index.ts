@@ -1,7 +1,11 @@
 // API игры: все действия игроков проходят здесь. Клиент шлёт команды, сервер применяет
 // ту же логику, что и клиент (src/core → _shared/core, копируется `npm run sync-server`).
 import { createCafe, dayKey, weekId } from '../_shared/core/engine.ts';
-import { applyCommand, bankGems, cafeColumns, getCafe, releaseBank } from '../_shared/cafe.ts';
+import { applyCommand, applyCommandWithHero, bankGems, cafeColumns, getCafe, releaseBank } from '../_shared/cafe.ts';
+import { loadHero, saveHero } from '../_shared/hero.ts';
+import { applyHero } from '../_shared/core/heroRules.ts';
+import type { HeroCommand } from '../_shared/core/hero.ts';
+import { heroCard } from '../_shared/core/hero.ts';
 import { GameError, type CafeState, type Command, type Player } from '../_shared/core/types.ts';
 import { peekOf } from '../_shared/core/peek.ts';
 import { GEM_PACKS, type Logo, type Role } from '../_shared/core/content.ts';
@@ -169,14 +173,15 @@ Deno.serve(async (req) => {
     switch (body.op) {
       case 'load': {
         const m = await getMember(user.id);
-        if (!m) return json({ state: null });
+        const { hero } = await loadHero(user.id, user.first_name || '');
+        if (!m) return json({ state: null, hero });
         const row = await getCafe(m.code);
         // Игрока могли убрать из кофейни (смена напарника) — тогда членство больше не действует
         if (!row || !row.state.players.some((p) => p.id === actor)) {
           await remove('members', `user_id=eq.${user.id}`);
-          return json({ state: null });
+          return json({ state: null, hero });
         }
-        return json({ state: row.state });
+        return json({ state: row.state, hero });
       }
       case 'create': {
         const existing = await getMember(user.id);
@@ -252,11 +257,32 @@ Deno.serve(async (req) => {
         const m = await getMember(user.id);
         if (!m) return fail('no_cafe');
         const before = await getCafe(m.code);
-        const r = await applyCommand(m.code, actor, cmd);
+        const r = await applyCommandWithHero(m.code, user.id, user.first_name || '', cmd);
         if (before && ['approveApplication', 'rejectApplication', 'removeStaff', 'leaveCafe'].includes(cmd.type)) {
           await afterCommand(cmd, before.state, r.state, user.first_name || '');
         }
         return json(r);
+      }
+      case 'hero': {
+        const { hero } = await loadHero(user.id, user.first_name || '');
+        return json({ hero });
+      }
+      case 'heroCmd': {
+        const cmd = body.cmd as HeroCommand;
+        if (!cmd || typeof cmd !== 'object' || typeof cmd.type !== 'string') return fail('bad_command');
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const { hero, version } = await loadHero(user.id, user.first_name || '');
+          const r = applyHero(hero, cmd, Date.now());
+          if (await saveHero(user.id, r.hero, version)) return json(r);
+        }
+        return fail('conflict');
+      }
+      case 'heroCard': {
+        // Карточку героя видят другие: в команде, в заявке, в Кубке
+        const id = /^tg(\d+)$/.exec(String(body.player ?? ''));
+        if (!id) return json({ card: null });
+        const rows = await select<{ state: import('../_shared/core/hero.ts').HeroState }>('heroes', `user_id=eq.${Number(id[1])}&select=state`);
+        return json({ card: rows[0] ? heroCard(rows[0].state) : null });
       }
       case 'ratings': {
         const m = await getMember(user.id);

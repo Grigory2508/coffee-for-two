@@ -52,6 +52,7 @@ import { HallTab } from './hall';
 import { CafeArt, Coin, GuestHead, Img, StockIcon, UiIcon, WalletIcon } from './icons';
 import { describeLog, playerName, roleName, roomTitle, timeAgo, useGame } from './game';
 import { ActiveOrderCard, InspectorBanner, LevelCard, OrdersBoard, StarRow } from './orders';
+import { HeroCardSheet } from './hero';
 import { drinkLevel } from '../core/orders';
 
 // ---------- общие куски ----------
@@ -213,6 +214,8 @@ async function inviteToTeam(state: CafeState, toast: (s: string) => void, source
 
 /** Состав команды: кто в какой роли и чем занят. */
 function TeamCard({ manage }: { manage?: boolean }) {
+  const [heroOf, setHeroOf] = useState<string | null>(null);
+  const { backend } = useGame();
   const { state, me, now, send, toast } = useGame();
   const people = state.players;
   const hs = humans(state);
@@ -231,10 +234,11 @@ function TeamCard({ manage }: { manage?: boolean }) {
       <div class="card-title">
         👥 {t('teamTitle')} <span class="muted small">· {t('teamCount', { n: hs.length, max: teamMax(state) })}</span>
       </div>
+      {heroOf && <HeroCardSheet player={heroOf} backend={backend} onClose={() => setHeroOf(null)} />}
       {people.map((p) => {
         const status = staffStatus(state, p.id, now);
         return (
-          <div class="row staff-row">
+          <div class="row staff-row" onClick={() => !p.isNpc && setHeroOf(p.id)}>
             <span class="avatar small-avatar">{p.isNpc ? '🧓' : <UiIcon name={p.role} emoji={ROLES[p.role].icon} size={24} />}</span>
             <div class="grow">
               <b>{p.name}</b>
@@ -247,11 +251,11 @@ function TeamCard({ manage }: { manage?: boolean }) {
             </div>
             {manage && isOwner && !p.isNpc && p.id !== me.id &&
               (menuFor === p.id ? (
-                <button class="btn small ghost danger-text" onClick={() => remove(p.id, p.name)}>
+                <button class="btn small ghost danger-text" onClick={(e) => { e.stopPropagation(); remove(p.id, p.name); }}>
                   {t('removeStaff')}
                 </button>
               ) : (
-                <button class="btn ghost small icon-btn" onClick={() => setMenuFor(p.id)} aria-label={t('more')}>
+                <button class="btn ghost small icon-btn" onClick={(e) => { e.stopPropagation(); setMenuFor(p.id); }} aria-label={t('more')}>
                   ⋯
                 </button>
               ))}

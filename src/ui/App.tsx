@@ -18,11 +18,13 @@ import { DEFAULT_LOGO, cleanCafeName, type Logo } from '../core/content';
 import { digestFor, getPlayer, vitalsNow } from '../core/engine';
 import { lowStock } from './stock';
 import { Shift } from './Shift';
+import { HeroPanel, withHeroView } from './hero';
+import type { HeroCommand, HeroState } from '../core/hero';
 import { orderPlan } from './orders';
 import { ORDER_CLIENTS } from '../core/orders';
 import { celebrationFor, CelebrateView, type Celebration } from './celebrate';
 
-type Tab = 'work' | 'cafe' | 'home' | 'top' | 'team';
+type Tab = 'work' | 'cafe' | 'home' | 'hero' | 'top' | 'team';
 type Phase =
   | { kind: 'loading' }
   | { kind: 'welcome' }
@@ -47,6 +49,8 @@ export function App() {
   const backend = useMemo(() => makeBackend(me), [me]);
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [state, setState] = useState<CafeState | null>(null);
+  const [hero, setHero] = useState<HeroState | null>(null);
+  const [soloHero, setSoloHero] = useState(false);
   const [now, setNow] = useState(clockNow());
   const [tab, setTab] = useState<Tab>('work');
   // «Пока тебя не было» — один раз при входе, живые события его не открывают
@@ -77,6 +81,7 @@ export function App() {
     (async () => {
       try {
         const s = await backend.load();
+        backend.hero().then(setHero).catch(() => undefined);
         if (s) pendingInvite.set(null);
         // Ссылка-приглашение важнее отложенной заявки; без ссылки — проверяем отложенную
         const inv = invite ?? (!s ? parseInviteParam(pendingInvite.get()) : null);
@@ -163,13 +168,30 @@ export function App() {
   }, []);
 
   // Вид «прокрученного» до текущего момента состояния (энергия, кот, NPC) без записи
-  const view = useMemo(() => (state ? advance(state, now) : null), [state, now]);
+  const view = useMemo(() => (state ? withHeroView(advance(state, now), hero, me.id) : null), [state, now, hero]);
+
+  const heroSend = useCallback(
+    async (cmd: HeroCommand, opts?: { quiet?: boolean }) => {
+      try {
+        const r = await backend.heroSend(cmd);
+        setHero(r.hero);
+        return r;
+      } catch (e) {
+        if (opts?.quiet) return null;
+        tg.haptic('error');
+        toast(errorText(e));
+        return null;
+      }
+    },
+    [backend],
+  );
 
   const send = useCallback(
     async (cmd: Command, opts?: { quiet?: boolean }) => {
       try {
         const r = await backend.send(cmd);
         setState(r.state);
+        if (r.hero) setHero(r.hero);
         setNow(clockNow());
         const c = celebrationFor(cmd);
         if (c) {
@@ -264,9 +286,23 @@ export function App() {
 
   if (phase.kind === 'loading') return <div class="splash">{t('loading')}</div>;
 
+  if (phase.kind === 'welcome' && soloHero && hero)
+    return (
+      <div class="app solo-hero">
+        <header class="solo-head">
+          <button class="btn small ghost" onClick={() => setSoloHero(false)}>
+            ← {t('backToStart')}
+          </button>
+        </header>
+        <HeroPanel hero={hero} heroSend={heroSend} state={null} backend={backend} now={now} wallet={hero.wallet} />
+        {toastText && <div class="toast">{toastText}</div>}
+      </div>
+    );
+
   if (phase.kind === 'welcome')
     return (
       <Welcome
+        onHero={hero ? () => setSoloHero(true) : undefined}
         onCreate={async (name, role, logo) => {
           try {
             const s = await backend.create(name, lang() === 'ru' ? 'Сосед Артур' : 'Neighbour Arthur', role, logo);
@@ -341,10 +377,13 @@ export function App() {
     now,
     backend,
     send,
+    hero,
+    heroSend,
     toast,
     refresh: async () => {
       const st = await backend.load().catch(() => null);
       if (st) setState(st);
+      backend.hero().then(setHero).catch(() => undefined);
     },
     onLeft: () => {
       setShift(null);
@@ -359,6 +398,7 @@ export function App() {
   const meP = getPlayer(view, me.id);
   const isManager = meP?.role === 'manager';
   const tBadge = teamBadge(view, me.id);
+  const heroBadge = 0;
   const lowN = isManager ? lowStock(view).length : 0;
   const canAgain = !!meP && vitalsNow(view, meP, now).energy >= vitalsNow(view, meP, now).shiftCost;
   const go = (id: Tab) => {
@@ -419,6 +459,7 @@ export function App() {
                   {tab === 'work' && (isManager ? <OfficeTab /> : <CounterTab onStartShift={startShift} onAssemble={startAssembly} />)}
                   {tab === 'cafe' && <CafeInfoTab onAssemble={startAssembly} />}
                   {tab === 'home' && <RoomTab />}
+                  {tab === 'hero' && hero && <HeroPanel hero={hero} heroSend={heroSend} state={view} backend={backend} now={now} wallet={view.players.find((p) => p.id === me.id)?.wallet ?? hero.wallet} />}
                   {tab === 'top' && <RatingsTab />}
                   {tab === 'team' && <TeamTab />}
                 </>
@@ -431,6 +472,7 @@ export function App() {
                     ['work', isManager ? 'office:📋' : 'counter:☕', isManager ? t('tabOffice') : t('tabCounter'), lowN],
                     ['cafe', 'cafe:🏪', t('tabCafe'), 0],
                     ['home', 'home:🏠', t('tabHome'), 0],
+                    ['hero', 'hero:🧑‍🍳', t('tabHero'), heroBadge],
                     ['top', 'top:🏆', t('tabTop'), 0],
                     ['team', 'team:💬', t('tabTeam'), tBadge],
                   ] as [Tab, string, string, number][]
@@ -481,7 +523,7 @@ export function App() {
 
 // ---------- онбординг ----------
 
-function Welcome({ onCreate, toastText }: { onCreate: (name: string, role: Role, logo: Logo) => void; toastText: string | null }) {
+function Welcome({ onCreate, toastText, onHero }: { onCreate: (name: string, role: Role, logo: Logo) => void; toastText: string | null; onHero?: () => void }) {
   const [name, setName] = useState(t('cafeNameDefault'));
   const [logo, setLogo] = useState<Logo>(randomLogo);
   const [role, setRole] = useState<Role>('barista');
@@ -490,6 +532,11 @@ function Welcome({ onCreate, toastText }: { onCreate: (name: string, role: Role,
   return (
     <div class="app onboarding">
       <CafeArt />
+      {onHero && (
+        <button class="btn small solo-hero-btn" onClick={onHero}>
+          🧑‍🍳 {t('myHero')}
+        </button>
+      )}
       <div class="onb-body">
         <h1>{t('welcomeTitle')}</h1>
         <p class="muted">{t('welcomeText')}</p>

@@ -2,6 +2,7 @@ import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import { HALL_BY_ID, HALL_FLOOR_BY_ID, HALL_WALL_BY_ID, CAFE_DECOR_BY_ID, CAFE_SLOTS, DECOR_BY_ID, DRINKS, MARKETING, REGULARS, ROLES, ROOMS, STOCK_PACKS, type DrinkId, type MarketingId, type RegularId, type Role, type StockId, type CafeSlot, CUP_DESIGNS, VESSELS, type Vessel, type CupDesign } from '../core/content';
 import type { ApplyResult } from '../core/engine';
+import type { HeroCommand, HeroResult, HeroState } from '../core/hero';
 import { ORDER_CLIENTS, type ClientId } from '../core/orders';
 import type { CafeState, Command, LogEntry } from '../core/types';
 import { L, t } from '../i18n';
@@ -16,6 +17,9 @@ export interface Game {
   /** Отправить команду. Ошибки показываются тостом; возвращает null при ошибке. */
   send(cmd: Command, opts?: { quiet?: boolean }): Promise<ApplyResult | null>;
   toast(text: string): void;
+  /** Герой игрока (кошелёк, опыт, инвентарь, дом, питомец). */
+  hero: HeroState | null;
+  heroSend(cmd: HeroCommand, opts?: { quiet?: boolean }): Promise<HeroResult | null>;
   /** Перечитать состояние с сервера (например, после оплаты). */
   refresh(): Promise<void>;
   /** Игрок вышел из кофейни — вернуться на стартовый экран. */
