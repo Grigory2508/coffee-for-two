@@ -152,6 +152,17 @@ async function ratings(myCode: string | null) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+  // Колбэк AdsGram «награда»: GET ?adsgram=1&userid=[userId]&secret=…  (secret задаётся в кабинете AdsGram и в секретах функции)
+  if (req.method === 'GET') {
+    const u = new URL(req.url);
+    const secret = Deno.env.get('ADSGRAM_SECRET');
+    if (u.searchParams.get('adsgram') && secret && u.searchParams.get('secret') === secret) {
+      const uid = Number(u.searchParams.get('userid'));
+      if (Number.isFinite(uid) && uid > 0) await insert('ad_rewards', { user_id: uid });
+      return new Response('ok');
+    }
+    return fail('method', {}, 405);
+  }
   if (req.method !== 'POST') return fail('method', {}, 405);
 
   const auth = await verifyInitData(req.headers.get('x-telegram-init-data') ?? '', BOT_TOKEN);
@@ -270,6 +281,13 @@ Deno.serve(async (req) => {
       case 'heroCmd': {
         const cmd = body.cmd as HeroCommand;
         if (!cmd || typeof cmd !== 'object' || typeof cmd.type !== 'string') return fail('bad_command');
+        if (cmd.type === 'restoreStreak') {
+          // Сервер начисляет возврат серии только после подтверждения просмотра от AdsGram (за последние 15 минут)
+          const since = new Date(Date.now() - 15 * 60_000).toISOString();
+          const rows = await select<{ id: number }>('ad_rewards', `user_id=eq.${user.id}&used=eq.false&created_at=gte.${since}&order=created_at.desc&limit=1&select=id`);
+          const used = rows[0] ? await update('ad_rewards', `id=eq.${rows[0].id}&used=eq.false`, { used: true }) : [];
+          if (!used.length) return fail('ad_not_confirmed');
+        }
         for (let attempt = 0; attempt < 3; attempt++) {
           const { hero, version } = await loadHero(user.id, user.first_name || '');
           const r = applyHero(hero, cmd, Date.now());

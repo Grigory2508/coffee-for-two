@@ -1064,3 +1064,55 @@ describe('снаряжение и бонусы', () => {
     expect(() => applyHero(h, { type: 'heroSell', uid: h.inv[0].uid }, T0)).toThrow('item_placed');
   });
 });
+
+describe('сундучки и расходники', () => {
+  it('серия растёт по дням, пропуск сбрасывает, реклама возвращает', async () => {
+    const { newHero } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    const { streakStatus } = await import('./chests');
+    const D = 24 * H;
+    let h = newHero('b', 'B', T0);
+    for (let d = 0; d < 3; d++) h = applyHero(h, { type: 'openChest' }, T0 + d * D).hero;
+    expect(h.streak.day).toBe(3);
+    expect(() => applyHero(h, { type: 'openChest' }, T0 + 2 * D + 1000)).toThrow('chest_opened');
+    // пропустили день 4 — день 5 начинается заново, но серию можно вернуть
+    const day5 = T0 + 4 * D;
+    expect(streakStatus(h, day5)).toMatchObject({ opened: false, next: 1, restorable: 3 });
+    h = applyHero(h, { type: 'restoreStreak', adProof: 'mock' }, day5).hero;
+    expect(streakStatus(h, day5).next).toBe(4);
+    h = applyHero(h, { type: 'openChest' }, day5).hero;
+    expect(h.streak.day).toBe(4);
+    // пропуск двух дней — уже не вернуть
+    expect(streakStatus(h, day5 + 3 * D).restorable).toBe(0);
+    // открыли первым днём, потом вернули — серия продолжится завтра
+    const h2 = applyHero(applyHero(h, { type: 'openChest' }, day5 + 2 * D).hero, { type: 'restoreStreak', adProof: 'mock' }, day5 + 2 * D).hero;
+    expect(h2.streak.day).toBe(5);
+    expect(h.wallet).toBeGreaterThan(0);
+  });
+
+  it('бафф чаевых действует одну смену; энергетик пьётся в кофейне', async () => {
+    const { applyWithHero, newHero, heroBonus } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    const { invAdd } = await import('./items');
+    let h = newHero('b', 'B', T0);
+    invAdd(h, 'con:tips', 2);
+    invAdd(h, 'con:energy', 1);
+    expect(h.inv.length).toBe(2);
+    h = applyHero(h, { type: 'heroUse', uid: h.inv[0].uid }, T0).hero;
+    expect(() => applyHero(h, { type: 'heroUse', uid: h.inv[0].uid }, T0)).toThrow('buff_active');
+    expect(heroBonus(h, 'barista').tipPct).toBeCloseTo(0.5);
+    let s = join(fresh('manager'), 'b', T0, 'barista');
+    s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
+    getPlayer(s, 'b')!.energy = 40;
+    let r = applyWithHero(s, h, { type: 'useItem', uid: h.inv.find((x) => x.id === 'con:energy')!.uid }, T0);
+    expect(getPlayer(r.res.state, 'b')!.energy).toBeCloseTo(70, 0);
+    expect(() => applyWithHero(s, h, { type: 'drinkEnergy', amount: 30 }, T0)).toThrow('bad_command');
+    s = r.res.state;
+    h = r.hero;
+    r = applyWithHero(s, h, { type: 'startShift' }, T0);
+    expect(r.res.shiftPlan!.tipBonus).toBeCloseTo(0.5);
+    const results = r.res.shiftPlan!.guests.map((_, i) => ({ i, outcome: 'served' as const, waitMs: 1000 }));
+    r = applyWithHero(r.res.state, r.hero, { type: 'finishShift', results, cleanliness: 1 }, T0 + 60_000);
+    expect(r.hero.buff).toBeUndefined();
+  });
+});

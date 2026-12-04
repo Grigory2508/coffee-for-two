@@ -19,6 +19,7 @@ import { digestFor, getPlayer, vitalsNow } from '../core/engine';
 import { lowStock } from './stock';
 import { Shift } from './Shift';
 import { HeroPanel, withHeroView } from './hero';
+import { streakStatus } from '../core/chests';
 import type { HeroCommand, HeroState } from '../core/hero';
 import { orderPlan } from './orders';
 import { ORDER_CLIENTS } from '../core/orders';
@@ -398,7 +399,7 @@ export function App() {
   const meP = getPlayer(view, me.id);
   const isManager = meP?.role === 'manager';
   const tBadge = teamBadge(view, me.id);
-  const heroBadge = 0;
+  const heroBadge = hero && !streakStatus(hero, now).opened ? 1 : 0;
   const lowN = isManager ? lowStock(view).length : 0;
   const canAgain = !!meP && vitalsNow(view, meP, now).energy >= vitalsNow(view, meP, now).shiftCost;
   const go = (id: Tab) => {

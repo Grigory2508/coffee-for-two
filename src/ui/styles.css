@@ -3235,3 +3235,10 @@ html, body { overflow-x: clip; }
 .gear-bonus { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .tag.capped { background: #ffd977; }
 .home-slot.tier1 { background: #e7f3e3; } .home-slot.tier2 { background: #efe2fb; }
+.chest-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 10px; }
+.chest-day { display: grid; place-items: center; padding: 4px 0; border-radius: 10px; border: 2px dashed var(--outline); opacity: .55; font-size: 18px; }
+.chest-day.done { border-style: solid; opacity: 1; background: #e7f3e3; }
+.chest-day.today { border-style: solid; opacity: 1; background: #ffd977; box-shadow: 0 0 0 3px #f0b429; }
+.chest-reward { display: grid; gap: 6px; text-align: center; }
+.chest-restore { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 2px dashed var(--line, #e2d3bd); }
+.buff-note { background: #fff3c4; }

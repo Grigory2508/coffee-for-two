@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { PET_SKINS, heroBonus, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
 import type { CafeState } from '../core/types';
 import { fmtNum, L, t } from '../i18n';
-import { BONUS_CAP, GEAR_ORDER, GEAR_SLOTS, GEAR_STAT, HERO_INV_CAP, ITEM_KINDS, allItems, itemDef, sellPrice, type GearRole, type GearStat, type HeroBonus, type ItemKind } from '../core/items';
+import { CONSUMABLES, BONUS_CAP, GEAR_ORDER, GEAR_SLOTS, GEAR_STAT, HERO_INV_CAP, ITEM_KINDS, allItems, itemDef, sellPrice, type GearRole, type GearStat, type HeroBonus, type ItemKind } from '../core/items';
 import { HOME_SLOTS, heroCanBuy } from '../core/heroRules';
 import { cafeInventory, level } from '../core/engine';
 import { SLOT_LABEL as SLOT_NAMES, type DecorSlot } from '../core/content';
@@ -12,6 +12,8 @@ import { GameCtx, useGame } from './game';
 import { useContext } from 'preact/hooks';
 import type { Backend } from '../net/backend';
 import { WalletIcon } from './icons';
+import { CHEST_DAYS, streakStatus } from '../core/chests';
+import { adsAvailable, showRewardedAd } from '../net/ads';
 import { PetPortrait } from './art';
 import { CONFIG } from '../core/content';
 
@@ -22,7 +24,7 @@ export function withHeroView(s: CafeState, hero: HeroState | null, meId: string)
   if (i < 0) return s;
   const p = s.players[i];
   const players = s.players.slice();
-  players[i] = { ...p, wallet: (p.wallet ?? 0) + hero.wallet, baristaXp: Math.max(p.baristaXp ?? 0, hero.xp.barista), managerXp: Math.max(p.managerXp ?? 0, hero.xp.manager) };
+  players[i] = { ...p, gems: (p.gems ?? 0) + (hero.gemsPending ?? 0), wallet: (p.wallet ?? 0) + hero.wallet, baristaXp: Math.max(p.baristaXp ?? 0, hero.xp.barista), managerXp: Math.max(p.managerXp ?? 0, hero.xp.manager) };
   return { ...s, players };
 }
 
@@ -228,7 +230,10 @@ function HeroInventory({ hero, heroSend, state }: HeroProps) {
         <div class="inv-actions">
           <div class="grow">
             <b>{L(d.name)}</b>
-            <div class="muted tiny">{t(`invKind_${d.kind}`)}{used.has(it.uid) ? ` · ${t('invInUse')}` : ''}</div>
+            <div class="muted tiny">
+              {CONSUMABLES[d.id] ? L(CONSUMABLES[d.id].desc) : t(`invKind_${d.kind}`)}
+              {used.has(it.uid) ? ` · ${t('invInUse')}` : ''}
+            </div>
           </div>
           {d.place.includes('home') &&
             (used.has(it.uid) ? (
@@ -250,6 +255,28 @@ function HeroInventory({ hero, heroSend, state }: HeroProps) {
                 🧥 {t('gearWear')}
               </button>
             ))}
+          {d.kind === 'consumable' &&
+            (it.id === 'con:energy' ? (
+              <button
+                class="btn small"
+                disabled={!state || !game}
+                onClick={async () => {
+                  if (await game!.send({ type: 'useItem', uid: it.uid })) setSel(null);
+                }}
+              >
+                🧃 {state ? t('useDrink') : t('useInCafe')}
+              </button>
+            ) : (
+              <button
+                class="btn small"
+                disabled={!!hero.buff}
+                onClick={async () => {
+                  if (await heroSend({ type: 'heroUse', uid: it.uid })) setSel(null);
+                }}
+              >
+                ✨ {hero.buff ? t('buffBusy') : t('useBuff')}
+              </button>
+            ))}
           {canGift && (
             <button
               class="btn small"
@@ -261,7 +288,7 @@ function HeroInventory({ hero, heroSend, state }: HeroProps) {
               🎁 {t('invGift')}
             </button>
           )}
-          {!used.has(it.uid) && (
+          {!used.has(it.uid) && sellPrice(it.id) > 0 && d.kind !== 'consumable' && (
             <button
               class="btn small ghost"
               onClick={async () => {
@@ -570,3 +597,92 @@ HERO_CARD_SECTIONS.unshift(({ card }) => {
     </div>
   );
 });
+
+// ---------- сундучки и расходники ----------
+
+/** Ежедневный сундучок: серия из 7 дней, возврат серии за рекламу. */
+export function HeroChest({ hero, heroSend, now }: HeroProps) {
+  const st = streakStatus(hero, now);
+  const [reward, setReward] = useState<HeroResult['reward'] | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function restore() {
+    setBusy(true);
+    try {
+      const proof = await showRewardedAd();
+      await heroSend({ type: 'restoreStreak', adProof: proof });
+    } catch {
+      /* реклама не загрузилась или закрыта — кнопка остаётся для повтора */
+    }
+    setBusy(false);
+  }
+  return (
+    <div class="card chest-card">
+      <div class="card-title">🎁 {t('chestTitle')}</div>
+      <div class="chest-days">
+        {Array.from({ length: CHEST_DAYS }, (_, i) => {
+          const d = i + 1;
+          const cur = st.opened ? hero.streak.day : st.next;
+          return (
+            <div class={`chest-day ${d < cur || (st.opened && d === cur) ? 'done' : ''} ${!st.opened && d === cur ? 'today' : ''}`}>
+              <span>{d === CHEST_DAYS ? '👑' : '🎁'}</span>
+              <span class="tiny">{d}</span>
+            </div>
+          );
+        })}
+      </div>
+      {reward ? (
+        <div class="chest-reward">
+          <b>{t('chestGot', { day: reward.day ?? 1 })}</b>
+          <div class="row gap wrap center">
+            <span class="tag">
+              <WalletIcon size={14} /> +{reward.money}
+            </span>
+            {(reward.items ?? []).map((id) => (
+              <span class="tag">
+                {itemDef(id)?.icon} {L(itemDef(id)?.name ?? { ru: id, en: id })}
+              </span>
+            ))}
+            {reward.gems ? <span class="tag">💎 +{reward.gems}</span> : null}
+          </div>
+        </div>
+      ) : st.opened ? (
+        <div class="muted small">{t('chestTomorrow')}</div>
+      ) : (
+        <button
+          class="btn primary wide"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            const r = await heroSend({ type: 'openChest' });
+            if (r?.reward) setReward(r.reward);
+            setBusy(false);
+          }}
+        >
+          {t('chestOpen', { day: st.next })}
+        </button>
+      )}
+      {st.restorable > 0 && adsAvailable() && (
+        <div class="chest-restore">
+          <div class="small">{t('chestLost', { n: st.restorable })}</div>
+          <button class="btn small" disabled={busy} onClick={restore}>
+            📺 {t('chestRestore')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Активный бафф на ближайшую смену. */
+function BuffNote({ hero }: HeroProps) {
+  if (!hero.buff) return null;
+  const c = CONSUMABLES[hero.buff.id];
+  if (!c) return null;
+  return (
+    <div class="card buff-note small">
+      {c.icon} <b>{L(c.name)}</b> — {L(c.desc)}. {t('buffNext')}
+    </div>
+  );
+}
+
+HERO_SECTIONS.unshift(HeroChest, BuffNote);

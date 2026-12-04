@@ -1,14 +1,16 @@
 // Команды героя, которые не требуют кофейни: покупки, инвентарь, дом, питомец, сундучки, Кубок.
 import { PET_SKINS, heroLevel, migrateHero, petNow, type HeroCommand, type HeroResult, type HeroState } from './hero.ts';
-import { GEAR_SLOTS, HERO_INV_CAP, invAdd, invTake, itemDef, sellPrice } from './items.ts';
+import { CONSUMABLES, GEAR_SLOTS, HERO_INV_CAP, invAdd, invTake, itemDef, sellPrice } from './items.ts';
 import { CONFIG, ROOM_SLOTS } from './content.ts';
 import { GameError } from './types.ts';
+import { openChest, restoreStreak } from './chests.ts';
 
 /** Что герой может купить сам: вещи для дома и для подарка кофейне (зал, комната отдыха). */
 export function heroCanBuy(id: string): boolean {
   const d = itemDef(id);
   if (!d || d.price <= 0) return false;
-  return d.place.some((p) => p === 'home' || p === 'rest' || p === 'hall' || p === 'hero') || d.kind === 'consumable';
+  // Расходники — только из сундучков
+  return d.kind !== 'consumable' && d.place.some((p) => p === 'home' || p === 'rest' || p === 'hall' || p === 'hero');
 }
 
 export const HOME_SLOTS: string[] = ROOM_SLOTS.bedroom;
@@ -100,6 +102,25 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
     }
     case 'heroUnequip':
       delete h.equip[cmd.slot];
+      break;
+    case 'heroUse': {
+      const it = h.inv.find((x) => x.uid === cmd.uid);
+      const c = it && CONSUMABLES[it.id];
+      if (!it || !c) throw new GameError('no_item');
+      if (!c.buff) throw new GameError('use_in_cafe');
+      if (h.buff) throw new GameError('buff_active');
+      invTake(h, it.uid);
+      h.buff = { id: it.id };
+      break;
+    }
+    case 'openChest': {
+      const rw = openChest(h, at);
+      r.reward = { money: rw.money, items: rw.items, gems: rw.gems, day: rw.day };
+      break;
+    }
+    case 'restoreStreak':
+      // adProof проверяет сервер (просмотр рекламы); здесь — только правила серии
+      restoreStreak(h, at);
       break;
     case 'heroUnplace':
       delete h.home[cmd.slot];

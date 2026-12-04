@@ -6,7 +6,7 @@ import { apply, getPlayer, level, type ApplyResult } from './engine.ts';
 import { CONFIG } from './content.ts';
 import type { CafeState, Command, HomeRoom, PlayerId } from './types.ts';
 import { GameError } from './types.ts';
-import { capBonus, gearBonus, invAdd, invTake, itemDef, type HeroBonus } from './items.ts';
+import { ENERGY_DRINK, PATIENCE_BUFF, TIPS_BUFF, capBonus, gearBonus, invAdd, invTake, itemDef, type HeroBonus } from './items.ts';
 
 export interface HeroCafe {
   code: string;
@@ -53,7 +53,14 @@ export function heroBonus(h: HeroState, role: 'barista' | 'manager'): HeroBonus 
 }
 
 /** Дополнительные источники бонусов (бафф расходника и т. п.). */
-export const BONUS_SOURCES: ((h: HeroState, role: 'barista' | 'manager', b: HeroBonus) => void)[] = [];
+export const BONUS_SOURCES: ((h: HeroState, role: 'barista' | 'manager', b: HeroBonus) => void)[] = [
+  // Бафф на одну смену — только бариста за стойкой
+  (h, role, b) => {
+    if (role !== 'barista' || !h.buff) return;
+    if (h.buff.id === 'con:tips') b.tipPct += TIPS_BUFF;
+    if (h.buff.id === 'con:patience') b.patienceMs += PATIENCE_BUFF * CONFIG.basePatienceMs;
+  },
+];
 
 /** Бонус к уюту от героя: питомец (без ухода — грустит, бонус пропадает). */
 export function heroJoy(h: HeroState, at: number): number {
@@ -89,6 +96,8 @@ export interface HeroState {
   cup: { nextAt: number; league: number; week: string; best: number[]; groupSeq?: number };
   /** Активный бафф на ближайшую смену. */
   buff?: { id: string; until?: number };
+  /** Самоцветы из сундучков: попадают игроку при следующем действии в кофейне. */
+  gemsPending?: number;
   cafes: HeroCafe[];
   /** Счётчик для uid предметов. */
   seq: number;
@@ -213,7 +222,14 @@ export function applyWithHero(s: CafeState, h: HeroState, cmd0: Command, at: num
   const hero = migrateHero(structuredClone(h));
   const before = structuredClone(s);
   let cmd = cmd0;
-  if (cmd.type === 'receiveItem') throw new GameError('bad_command');
+  if (cmd.type === 'receiveItem' || cmd.type === 'drinkEnergy') throw new GameError('bad_command');
+  if (cmd.type === 'useItem') {
+    // Энергетик пьётся в кофейне: бодрость живёт у игрока кофейни
+    const it = hero.inv.find((x) => x.uid === (cmd0 as { uid: string }).uid);
+    if (!it || it.id !== 'con:energy') throw new GameError('bad_item');
+    invTake(hero, it.uid);
+    cmd = { type: 'drinkEnergy', amount: ENERGY_DRINK };
+  }
   if (cmd.type === 'giftItem') {
     // Подарок кофейне: вещь уходит из инвентаря героя в зал или комнату отдыха
     const it = hero.inv.find((x) => x.uid === (cmd0 as { uid: string }).uid);
@@ -226,6 +242,11 @@ export function applyWithHero(s: CafeState, h: HeroState, cmd0: Command, at: num
   }
   const pending = getPlayer(before, hero.id)?.wallet ?? 0;
   injectHero(before, hero, at);
+  const me0 = getPlayer(before, hero.id);
+  if (me0 && hero.gemsPending) {
+    me0.gems = (me0.gems ?? 0) + hero.gemsPending;
+    hero.gemsPending = 0;
+  }
   const homeIn = injectHome(before, hero);
   const xp0 = getPlayer(before, hero.id);
   const bx = xp0?.baristaXp ?? 0;
@@ -238,6 +259,8 @@ export function applyWithHero(s: CafeState, h: HeroState, cmd0: Command, at: num
     me1.managerXp += Math.round(Math.max(0, me1.managerXp - mx) * me1.gear.xpPct);
   }
   if (me1) {
+    // Бафф действует одну смену
+    if (hero.buff && (cmd.type === 'finishShift' || cmd.type === 'abandonShift')) delete hero.buff;
     sweepHero(res.state, hero, at);
     // Только что вступил: комната кофейни пустая — пишем в неё дом героя; дом ещё не переносили — берём из кофейни
     if (!homeIn && hero.room) injectHome(res.state, hero);
@@ -316,7 +339,7 @@ export interface CupResult {
 export interface HeroResult {
   hero: HeroState;
   /** Что выпало из сундучка, итог Кубка и т. п. — для экрана. */
-  reward?: { money?: number; gems?: number; items?: string[]; place?: number; of?: number };
+  reward?: { money?: number; gems?: number; items?: string[]; place?: number; of?: number; day?: number };
   /** Для cupStart: смена Кубка. */
   cup?: { seed: number; group: number };
 }

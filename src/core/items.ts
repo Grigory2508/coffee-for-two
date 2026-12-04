@@ -229,7 +229,8 @@ export interface HeroBonus {
   discountPct: number;
 }
 
-export const BONUS_CAP: HeroBonus = { tipPct: 0.25, patienceMs: 3000, energyCut: 4, xpPct: 0.3, discountPct: 0.12 };
+/** Потолки суммы (снаряжение + бафф). Снаряжение само по себе до +20% чаевых и +3,6 с терпения. */
+export const BONUS_CAP: HeroBonus = { tipPct: 0.75, patienceMs: 6000, energyCut: 4, xpPct: 0.3, discountPct: 0.12 };
 
 export function emptyBonus(): HeroBonus {
   return { tipPct: 0, patienceMs: 0, energyCut: 0, xpPct: 0, discountPct: 0 };
@@ -253,4 +254,19 @@ export function gearBonus(inv: ItemStack[], equip: Record<string, string>, role:
     b[g.stat] += GEAR_STAT[g.stat][d.tier];
   }
   return b;
+}
+
+// ---------- расходники ----------
+
+export const CONSUMABLES: Record<string, { name: L10n; icon: string; price: number; tier: number; buff?: boolean; desc: L10n }> = {
+  'con:energy': { name: { ru: 'Энергетик', en: 'Energy drink' }, icon: '🧃', price: 400, tier: 2, desc: { ru: '+30 бодрости сразу', en: '+30 energy now' } },
+  'con:tips': { name: { ru: 'Счастливая монетка', en: 'Lucky coin' }, icon: '🪙', price: 160, tier: 1, buff: true, desc: { ru: '×1,5 чаевых на одну смену', en: '×1.5 tips for one shift' } },
+  'con:patience': { name: { ru: 'Ароматная свеча', en: 'Scented candle' }, icon: '🕯️', price: 260, tier: 2, buff: true, desc: { ru: '+15% терпения гостей на одну смену', en: '+15% guest patience for one shift' } },
+};
+export const ENERGY_DRINK = 30;
+export const PATIENCE_BUFF = 0.15;
+export const TIPS_BUFF = 0.5;
+
+for (const [id, c] of Object.entries(CONSUMABLES)) {
+  add({ id, kind: 'consumable', place: ['none'], slot: 'consumable', name: c.name, icon: c.icon, price: c.price, tier: c.tier, stack: true });
 }

@@ -791,7 +791,7 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
   const aud = audiences(s, now);
   const milks = availableMilks(s);
   const gear = getPlayer(s, actor)?.gear;
-  const patience = CONFIG.basePatienceMs + slotEffects(s).patienceMs + Math.min(3000, gear?.patienceMs ?? 0);
+  const patience = CONFIG.basePatienceMs + slotEffects(s).patienceMs + Math.min(6000, gear?.patienceMs ?? 0);
   const segs = shiftSegments(rnd);
   const walkouts = { noDrink: 0, noMilk: 0 };
   // Сколько десертов каждого вида ещё есть (чтобы гости не заказали больше, чем лежит)
@@ -906,7 +906,7 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
   // С собой или здесь: постоянные гости всегда остаются (их истории — за столиком)
   for (const g of guests) g.takeaway = g.count ? true : g.inspector ? false : !g.regular && rnd() < CONFIG.takeawayShare;
   const priceMult = 1 + CONFIG.starPriceStep * (cafeLevel(s) - 1);
-  return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: (s.marketing?.tipBonus ?? 0) + Math.min(0.25, gear?.tipPct ?? 0), priceMult };
+  return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: (s.marketing?.tipBonus ?? 0) + Math.min(0.75, gear?.tipPct ?? 0), priceMult };
 }
 
 /** Заказ инспектора: один из трёх экзаменационных напитков уровня; на верхних уровнях — другое молоко или десерт. */
@@ -1850,7 +1850,14 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       break;
     }
     case 'giftItem':
+    case 'useItem':
       throw new GameError('bad_command');
+    case 'drinkEnergy': {
+      // Только через applyWithHero (энергетик из инвентаря героя)
+      syncVitals(s, p, at);
+      p.energy = Math.min(CONFIG.energyMax, p.energy + Math.max(0, Math.min(30, cmd.amount)));
+      break;
+    }
     case 'transferToBudget': {
       const amount = Math.floor(Number(cmd.amount) || 0);
       if (amount <= 0) throw new GameError('bad_amount');

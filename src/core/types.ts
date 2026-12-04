@@ -322,6 +322,8 @@ export type Command =
   | { type: 'sellItem'; id: string }
   | { type: 'giftItem'; uid: string }
   | { type: 'receiveItem'; id: string }
+  | { type: 'useItem'; uid: string }
+  | { type: 'drinkEnergy'; amount: number }
   | { type: 'transferToBudget'; amount: number }
   | { type: 'buyCatFood' }
   | { type: 'sendGift'; to: PlayerId; kind: 'postcard' | 'gift'; text?: string }
