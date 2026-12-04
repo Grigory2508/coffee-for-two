@@ -186,7 +186,7 @@ describe('силы', () => {
   });
 
   it('у управляющего свои силы: поездка, расширение, реклама — по 1, меню бесплатно', () => {
-    let s: CafeState = { ...fresh('manager'), money: 5000 };
+    let s: CafeState = { ...fresh('manager'), money: 5000, level: 2 };
     s = run(s, 'a', { type: 'supplyRun', items: { beans: 1, syr_vanilla: 1 } }, T0).state;
     expect(s.stock.beans).toBe(40);
     expect(s.stock.syr_vanilla).toBe(10);
@@ -620,6 +620,8 @@ describe('уровни кофейни', () => {
   it('улучшаются по порядку до 3-го уровня, по 1⚡ и за деньги', () => {
     let s: CafeState = { ...fresh('manager'), money: 10000 };
     expect(s.levels.machine).toBe(1);
+    expect(() => run(s, 'a', { type: 'upgradeSlot', slot: 'machine' }, T0)).toThrow('level_locked');
+    s.level = 3;
     s = run(s, 'a', { type: 'upgradeSlot', slot: 'machine' }, T0).state;
     expect(s.levels.machine).toBe(2);
     expect(s.money).toBe(10000 - 800);
@@ -1032,5 +1034,33 @@ describe('помещения и питомцы', () => {
     expect(homeEffects(s, 'b').joyCap).toBeGreaterThan(base);
     expect(heroJoy(h, T0 + 3 * 24 * H)).toBe(0); // три дня без корма
     expect(() => applyHero(h, { type: 'petPet' }, T0 + 1000)).not.toThrow();
+  });
+});
+
+describe('снаряжение и бонусы', () => {
+  it('снаряжение своей роли даёт бонусы с потолками, чужой роли — нет', async () => {
+    const { applyWithHero, newHero, heroBonus } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    const { makeShiftPlan } = await import('./engine');
+    let h = newHero('b', 'B', T0);
+    h.wallet = 5000;
+    h = applyHero(h, { type: 'heroBuy', id: 'gear:apron:0' }, T0).hero;
+    h = applyHero(h, { type: 'heroBuy', id: 'gear:watch:0' }, T0).hero;
+    h = applyHero(h, { type: 'heroBuy', id: 'gear:notebook:0' }, T0).hero;
+    expect(() => applyHero(h, { type: 'heroBuy', id: 'gear:apron:2' }, T0)).toThrow('hero_level');
+    for (const it of h.inv) h = applyHero(h, { type: 'heroEquip', uid: it.uid }, T0).hero;
+    const b = heroBonus(h, 'barista');
+    expect(b.tipPct).toBeCloseTo(0.03);
+    expect(b.patienceMs).toBe(500);
+    expect(b.discountPct).toBe(0);
+    expect(heroBonus(h, 'manager').discountPct).toBeCloseTo(0.02);
+    let s = join(fresh('manager'), 'b', T0, 'barista');
+    s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
+    const plain = makeShiftPlan(s, 'b', T0);
+    s = applyWithHero(s, h, { type: 'seen' }, T0).res.state;
+    const geared = makeShiftPlan(s, 'b', T0);
+    expect(geared.tipBonus).toBeCloseTo((plain.tipBonus ?? 0) + 0.03);
+    // нельзя продать надетое
+    expect(() => applyHero(h, { type: 'heroSell', uid: h.inv[0].uid }, T0)).toThrow('item_placed');
   });
 });

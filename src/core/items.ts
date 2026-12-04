@@ -160,3 +160,97 @@ export function invTake(h: { inv: ItemStack[] }, uid: string, n = 1): ItemStack 
   h.inv.splice(i, 1);
   return st;
 }
+
+// ---------- снаряжение героя ----------
+
+export type GearRole = 'barista' | 'manager';
+export type GearStat = 'tipPct' | 'patienceMs' | 'energyCut' | 'xpPct' | 'discountPct';
+
+export interface GearSlotDef {
+  role: GearRole;
+  stat: GearStat;
+  icon: string;
+  name: L10n;
+}
+
+export const GEAR_SLOTS: Record<string, GearSlotDef> = {
+  apron: { role: 'barista', stat: 'tipPct', icon: '🥼', name: { ru: 'Фартук', en: 'Apron' } },
+  shoes: { role: 'barista', stat: 'energyCut', icon: '👟', name: { ru: 'Обувь', en: 'Shoes' } },
+  watch: { role: 'barista', stat: 'patienceMs', icon: '⌚', name: { ru: 'Часы', en: 'Watch' } },
+  pitcher: { role: 'barista', stat: 'patienceMs', icon: '🫖', name: { ru: 'Питчер', en: 'Pitcher' } },
+  tamper: { role: 'barista', stat: 'tipPct', icon: '🔨', name: { ru: 'Темпер', en: 'Tamper' } },
+  badge: { role: 'barista', stat: 'xpPct', icon: '📛', name: { ru: 'Значок', en: 'Badge' } },
+  notebook: { role: 'manager', stat: 'discountPct', icon: '📒', name: { ru: 'Блокнот', en: 'Notebook' } },
+  phone: { role: 'manager', stat: 'xpPct', icon: '📱', name: { ru: 'Телефон', en: 'Phone' } },
+  laptop: { role: 'manager', stat: 'discountPct', icon: '💻', name: { ru: 'Ноутбук', en: 'Laptop' } },
+  cards: { role: 'manager', stat: 'xpPct', icon: '📇', name: { ru: 'Визитки', en: 'Business cards' } },
+};
+export const GEAR_ORDER = Object.keys(GEAR_SLOTS);
+
+/** Значение характеристики по редкости: обычное, редкое, эпическое. */
+export const GEAR_STAT: Record<GearStat, [number, number, number]> = {
+  tipPct: [0.03, 0.06, 0.1],
+  patienceMs: [500, 1000, 1800],
+  energyCut: [1, 2, 3],
+  xpPct: [0.05, 0.1, 0.15],
+  discountPct: [0.02, 0.04, 0.06],
+};
+export const GEAR_PRICE = [300, 900, 2400];
+export const GEAR_HERO_LEVEL = [0, 3, 6];
+const RARITY: L10n[] = [
+  { ru: 'обычный', en: 'common' },
+  { ru: 'редкий', en: 'rare' },
+  { ru: 'эпический', en: 'epic' },
+];
+
+for (const slot of GEAR_ORDER) {
+  const g = GEAR_SLOTS[slot];
+  for (const tier of [0, 1, 2]) {
+    add({
+      id: `gear:${slot}:${tier}`,
+      kind: 'gear',
+      place: ['hero'],
+      slot,
+      name: { ru: `${g.name.ru} (${RARITY[tier].ru})`, en: `${RARITY[tier].en[0].toUpperCase()}${RARITY[tier].en.slice(1)} ${g.name.en.toLowerCase()}` },
+      icon: g.icon,
+      price: GEAR_PRICE[tier],
+      req: GEAR_HERO_LEVEL[tier] ? { hero: GEAR_HERO_LEVEL[tier] } : undefined,
+      tier,
+    });
+  }
+}
+
+/** Бонусы героя, которые работают в кофейне. У каждого — потолок. */
+export interface HeroBonus {
+  tipPct: number;
+  patienceMs: number;
+  energyCut: number;
+  xpPct: number;
+  discountPct: number;
+}
+
+export const BONUS_CAP: HeroBonus = { tipPct: 0.25, patienceMs: 3000, energyCut: 4, xpPct: 0.3, discountPct: 0.12 };
+
+export function emptyBonus(): HeroBonus {
+  return { tipPct: 0, patienceMs: 0, energyCut: 0, xpPct: 0, discountPct: 0 };
+}
+
+/** Сложить бонусы со всех источников и обрезать потолками. */
+export function capBonus(b: HeroBonus): HeroBonus {
+  const out = emptyBonus();
+  for (const k of Object.keys(out) as (keyof HeroBonus)[]) out[k] = Math.min(BONUS_CAP[k], Math.max(0, b[k]));
+  return out;
+}
+
+/** Что даёт надетое снаряжение для роли (чужая роль — без бонуса). */
+export function gearBonus(inv: ItemStack[], equip: Record<string, string>, role: GearRole): HeroBonus {
+  const b = emptyBonus();
+  for (const [slot, uid] of Object.entries(equip)) {
+    const it = inv.find((x) => x.uid === uid);
+    const d = it && DEF[it.id];
+    const g = GEAR_SLOTS[slot];
+    if (!d || !g || g.role !== role || d.slot !== slot) continue;
+    b[g.stat] += GEAR_STAT[g.stat][d.tier];
+  }
+  return b;
+}

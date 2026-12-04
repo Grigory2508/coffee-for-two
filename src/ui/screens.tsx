@@ -997,9 +997,13 @@ function GrowthSeg() {
                     → <b>{L(next.name)}</b>: {L(next.desc)}
                   </div>
                   <div class="buy">
-                    <button class="btn small" disabled={state.money < next.cost} onClick={() => send({ type: 'upgradeSlot', slot })}>
-                      {t('upgradeBtn', { e: CONFIG.managerTaskEnergy, c: next.cost })}
-                    </button>
+                    {cafeLevel(state) < lvl + 1 ? (
+                      <span class="muted small">🔒 {t('opensAtLevel', { n: lvl + 1 })}</span>
+                    ) : (
+                      <button class="btn small" disabled={state.money < next.cost} onClick={() => send({ type: 'upgradeSlot', slot })}>
+                        {t('upgradeBtn', { e: CONFIG.managerTaskEnergy, c: next.cost })}
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (

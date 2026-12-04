@@ -6,7 +6,7 @@ import { apply, getPlayer, level, type ApplyResult } from './engine.ts';
 import { CONFIG } from './content.ts';
 import type { CafeState, Command, HomeRoom, PlayerId } from './types.ts';
 import { GameError } from './types.ts';
-import { invAdd, invTake, itemDef } from './items.ts';
+import { capBonus, gearBonus, invAdd, invTake, itemDef, type HeroBonus } from './items.ts';
 
 export interface HeroCafe {
   code: string;
@@ -44,6 +44,16 @@ export function petNow(pet: HeroPet, at: number): HeroPet {
   const hours = Math.max(0, at - pet.updatedAt) / 3_600_000;
   return { ...pet, hunger: Math.max(0, pet.hunger - hours * CONFIG.catHungerPerHour), mood: Math.max(0, pet.mood - hours * CONFIG.catMoodPerHour), updatedAt: at };
 }
+
+/** Все бонусы героя для роли: снаряжение и бафф на смену, с потолками. */
+export function heroBonus(h: HeroState, role: 'barista' | 'manager'): HeroBonus {
+  const b = gearBonus(h.inv, h.equip, role);
+  for (const f of BONUS_SOURCES) f(h, role, b);
+  return capBonus(b);
+}
+
+/** Дополнительные источники бонусов (бафф расходника и т. п.). */
+export const BONUS_SOURCES: ((h: HeroState, role: 'barista' | 'manager', b: HeroBonus) => void)[] = [];
 
 /** Бонус к уюту от героя: питомец (без ухода — грустит, бонус пропадает). */
 export function heroJoy(h: HeroState, at: number): number {
@@ -137,6 +147,7 @@ export function injectHero(s: CafeState, h: HeroState, at = Date.now()) {
   const p = getPlayer(s, h.id);
   if (!p) return;
   p.heroJoy = heroJoy(h, at);
+  p.gear = heroBonus(h, p.role);
   p.wallet = Math.max(0, (p.wallet ?? 0) + h.wallet);
   p.baristaXp = Math.max(p.baristaXp ?? 0, h.xp.barista);
   p.managerXp = Math.max(p.managerXp ?? 0, h.xp.manager);
@@ -216,14 +227,23 @@ export function applyWithHero(s: CafeState, h: HeroState, cmd0: Command, at: num
   const pending = getPlayer(before, hero.id)?.wallet ?? 0;
   injectHero(before, hero, at);
   const homeIn = injectHome(before, hero);
+  const xp0 = getPlayer(before, hero.id);
+  const bx = xp0?.baristaXp ?? 0;
+  const mx = xp0?.managerXp ?? 0;
   const res = apply(before, { actor: hero.id, at, cmd });
-  if (getPlayer(res.state, hero.id)) {
+  const me1 = getPlayer(res.state, hero.id);
+  if (me1?.gear?.xpPct) {
+    // Снаряжение ускоряет рост мастерства
+    me1.baristaXp += Math.round(Math.max(0, me1.baristaXp - bx) * me1.gear.xpPct);
+    me1.managerXp += Math.round(Math.max(0, me1.managerXp - mx) * me1.gear.xpPct);
+  }
+  if (me1) {
     sweepHero(res.state, hero, at);
     // Только что вступил: комната кофейни пустая — пишем в неё дом героя; дом ещё не переносили — берём из кофейни
     if (!homeIn && hero.room) injectHome(res.state, hero);
     else sweepHome(res.state, hero);
-    const me = getPlayer(res.state, hero.id);
-    if (me) me.heroJoy = heroJoy(hero, at);
+    me1.heroJoy = heroJoy(hero, at);
+    me1.gear = heroBonus(hero, me1.role);
   }
   else {
     // Игрок ушёл из кофейни этой командой: накопленная там зарплата остаётся с героем

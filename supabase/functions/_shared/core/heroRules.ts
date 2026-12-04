@@ -1,6 +1,6 @@
 // Команды героя, которые не требуют кофейни: покупки, инвентарь, дом, питомец, сундучки, Кубок.
 import { PET_SKINS, heroLevel, migrateHero, petNow, type HeroCommand, type HeroResult, type HeroState } from './hero.ts';
-import { HERO_INV_CAP, invAdd, invTake, itemDef, sellPrice } from './items.ts';
+import { GEAR_SLOTS, HERO_INV_CAP, invAdd, invTake, itemDef, sellPrice } from './items.ts';
 import { CONFIG, ROOM_SLOTS } from './content.ts';
 import { GameError } from './types.ts';
 
@@ -89,6 +89,18 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
       h.pet = p;
       break;
     }
+    case 'heroEquip': {
+      const it = h.inv.find((x) => x.uid === cmd.uid);
+      const d = it && itemDef(it.id);
+      if (!it || !d) throw new GameError('no_item');
+      if (d.kind !== 'gear' || !GEAR_SLOTS[d.slot]) throw new GameError('bad_slot');
+      if (d.req?.hero && heroLevel(h) < d.req.hero) throw new GameError('hero_level');
+      h.equip[d.slot] = it.uid;
+      break;
+    }
+    case 'heroUnequip':
+      delete h.equip[cmd.slot];
+      break;
     case 'heroUnplace':
       delete h.home[cmd.slot];
       break;

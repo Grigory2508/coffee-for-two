@@ -210,7 +210,7 @@ export function homeEffects(s: CafeState, playerId: PlayerId) {
 
 /** Сколько бодрости стоит смена этому игроку (кухня может удешевить). */
 export function shiftCost(s: CafeState, p: Player): number {
-  return Math.max(CONFIG.shiftEnergyMin, CONFIG.shiftEnergy - homeEffects(s, p.id).shiftCut);
+  return Math.max(CONFIG.shiftEnergyMin, CONFIG.shiftEnergy - homeEffects(s, p.id).shiftCut - Math.min(4, p.gear?.energyCut ?? 0));
 }
 
 /** Бодрость и счастье на момент now (без записи). Счастье тянется к потолку уюта, выше потолка — медленно опускается. */
@@ -386,7 +386,7 @@ export function capacity(s: CafeState, item: StockId): number {
 export function packPrice(s: CafeState, actor: PlayerId, item: StockId): number {
   const p = getPlayer(s, actor);
   const lvl = p ? level(p.managerXp) : 0;
-  const discount = Math.min(CONFIG.managerDiscountMax, lvl * CONFIG.managerDiscountPerLevel);
+  const discount = Math.min(CONFIG.managerDiscountMax, lvl * CONFIG.managerDiscountPerLevel) + Math.min(0.12, p?.gear?.discountPct ?? 0);
   return Math.round(STOCK_PACKS[item].cost * (1 - discount));
 }
 
@@ -790,7 +790,8 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
   const nominal = guestsPerShift(s, now);
   const aud = audiences(s, now);
   const milks = availableMilks(s);
-  const patience = CONFIG.basePatienceMs + slotEffects(s).patienceMs;
+  const gear = getPlayer(s, actor)?.gear;
+  const patience = CONFIG.basePatienceMs + slotEffects(s).patienceMs + Math.min(3000, gear?.patienceMs ?? 0);
   const segs = shiftSegments(rnd);
   const walkouts = { noDrink: 0, noMilk: 0 };
   // Сколько десертов каждого вида ещё есть (чтобы гости не заказали больше, чем лежит)
@@ -905,7 +906,7 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
   // С собой или здесь: постоянные гости всегда остаются (их истории — за столиком)
   for (const g of guests) g.takeaway = g.count ? true : g.inspector ? false : !g.regular && rnd() < CONFIG.takeawayShare;
   const priceMult = 1 + CONFIG.starPriceStep * (cafeLevel(s) - 1);
-  return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: s.marketing?.tipBonus ?? 0, priceMult };
+  return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: (s.marketing?.tipBonus ?? 0) + Math.min(0.25, gear?.tipPct ?? 0), priceMult };
 }
 
 /** Заказ инспектора: один из трёх экзаменационных напитков уровня; на верхних уровнях — другое молоко или десерт. */
@@ -1476,6 +1477,8 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       if (!slot) throw new GameError('bad_item');
       const cur = slotLevel(s, cmd.slot);
       if (cur >= SLOT_MAX) throw new GameError('owned');
+      // Техника класса N открывается на N-м уровне кофейни
+      if (cafeLevel(s) < cur + 1) throw new GameError('level_locked');
       const cost = slot.levels[cur].cost;
       requireMoney(s, cost);
       spendEnergy(s, p, at, CONFIG.managerTaskEnergy);

@@ -3232,3 +3232,6 @@ html, body { overflow-x: clip; }
 .skin-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--outline); padding: 0; }
 .skin-dot.skin0 { background: #e8a25a; } .skin-dot.skin1 { background: #b07a4a; } .skin-dot.skin2 { background: #8a8a8a; } .skin-dot.skin3 { background: #f2e2c4; }
 .skin-dot.on { box-shadow: 0 0 0 3px #f0b429; }
+.gear-bonus { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.tag.capped { background: #ffd977; }
+.home-slot.tier1 { background: #e7f3e3; } .home-slot.tier2 { background: #efe2fb; }

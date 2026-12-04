@@ -1,10 +1,10 @@
 // Герой: вкладка с профилем, инвентарём, домом, питомцем, сундучком и Кубком.
 // Работает и без кофейни — поэтому компоненты получают героя через пропсы, а не из состояния кофейни.
 import { useEffect, useState } from 'preact/hooks';
-import { PET_SKINS, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
+import { PET_SKINS, heroBonus, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
 import type { CafeState } from '../core/types';
 import { fmtNum, L, t } from '../i18n';
-import { HERO_INV_CAP, ITEM_KINDS, allItems, itemDef, sellPrice, type ItemKind } from '../core/items';
+import { BONUS_CAP, GEAR_ORDER, GEAR_SLOTS, GEAR_STAT, HERO_INV_CAP, ITEM_KINDS, allItems, itemDef, sellPrice, type GearRole, type GearStat, type HeroBonus, type ItemKind } from '../core/items';
 import { HOME_SLOTS, heroCanBuy } from '../core/heroRules';
 import { cafeInventory, level } from '../core/engine';
 import { SLOT_LABEL as SLOT_NAMES, type DecorSlot } from '../core/content';
@@ -240,6 +240,16 @@ function HeroInventory({ hero, heroSend, state }: HeroProps) {
                 🏠 {t('invPlaceHome')}
               </button>
             ))}
+          {d.kind === 'gear' &&
+            (used.has(it.uid) ? (
+              <button class="btn small ghost" onClick={() => heroSend({ type: 'heroUnequip', slot: d.slot })}>
+                {t('invTakeOff')}
+              </button>
+            ) : (
+              <button class="btn small" onClick={() => heroSend({ type: 'heroEquip', uid: it.uid })}>
+                🧥 {t('gearWear')}
+              </button>
+            ))}
           {canGift && (
             <button
               class="btn small"
@@ -449,3 +459,114 @@ HERO_CARD_SECTIONS.push(({ card }) =>
     </div>
   ) : null,
 );
+
+/** Снаряжение героя: слоты по ролям, магазин по слоту, бонусы с потолками. */
+function HeroGear({ hero, heroSend, wallet, state }: HeroProps) {
+  const game = useOptionalGame();
+  const myRole = (state && game && state.players.find((p) => p.id === game.me.id)?.role) || 'barista';
+  const [role, setRole] = useState<GearRole>(myRole === 'manager' ? 'manager' : 'barista');
+  const [slot, setSlot] = useState<string | null>(null);
+  const lvl = heroLevel(hero);
+  const b = heroBonus(hero, role);
+  const stats: [keyof HeroBonus, string][] = [
+    ['tipPct', t('bonusTips', { n: Math.round(b.tipPct * 100) })],
+    ['patienceMs', t('bonusPatience', { n: (b.patienceMs / 1000).toFixed(1) })],
+    ['energyCut', t('bonusEnergy', { n: b.energyCut })],
+    ['xpPct', t('bonusXp', { n: Math.round(b.xpPct * 100) })],
+    ['discountPct', t('bonusDiscount', { n: Math.round(b.discountPct * 100) })],
+  ];
+  return (
+    <div class="card">
+      <div class="card-title">🧥 {t('heroGear')}</div>
+      <div class="row gap" style={{ marginBottom: '8px' }}>
+        <button class={`chip ${role === 'barista' ? 'on' : ''}`} onClick={() => (setRole('barista'), setSlot(null))}>
+          ☕ {t('roleBarista')}
+        </button>
+        <button class={`chip ${role === 'manager' ? 'on' : ''}`} onClick={() => (setRole('manager'), setSlot(null))}>
+          📋 {t('roleManager')}
+        </button>
+      </div>
+      <div class="home-slots">
+        {GEAR_ORDER.filter((sl) => GEAR_SLOTS[sl].role === role).map((sl) => {
+          const uid = hero.equip[sl];
+          const it = uid ? hero.inv.find((x) => x.uid === uid) : undefined;
+          const d = it && itemDef(it.id);
+          return (
+            <button class={`home-slot ${slot === sl ? 'sel' : ''} ${d ? `filled tier${d.tier}` : ''}`} onClick={() => setSlot(slot === sl ? null : sl)}>
+              <span class="inv-ico">{d?.icon ?? GEAR_SLOTS[sl].icon}</span>
+              <span class="tiny">{L(GEAR_SLOTS[sl].name)}</span>
+            </button>
+          );
+        })}
+      </div>
+      {slot && (
+        <div class="home-shop">
+          {[0, 1, 2].map((tier) => {
+            const id = `gear:${slot}:${tier}`;
+            const d = itemDef(id)!;
+            const own = hero.inv.find((x) => x.id === id);
+            const on = own && hero.equip[slot] === own.uid;
+            const locked = (d.req?.hero ?? 0) > lvl;
+            const st = GEAR_SLOTS[slot].stat;
+            const val = GEAR_STAT[st][tier];
+            return (
+              <div class="row small shop-row">
+                <span class={`inv-cell mini tier${tier}`}>
+                  <span class="inv-ico">{d.icon}</span>
+                </span>
+                <span class="grow">
+                  {L(d.name)}
+                  <div class="muted tiny">{statText(st, val)}</div>
+                </span>
+                {on ? (
+                  <button class="btn small ghost" onClick={() => heroSend({ type: 'heroUnequip', slot })}>
+                    {t('invTakeOff')}
+                  </button>
+                ) : own ? (
+                  <button class="btn small" onClick={() => heroSend({ type: 'heroEquip', uid: own.uid })}>
+                    {t('gearWear')}
+                  </button>
+                ) : locked ? (
+                  <span class="muted tiny">🔒 {t('heroLevelReq', { n: d.req!.hero! })}</span>
+                ) : (
+                  <button class="btn small" disabled={wallet < d.price} onClick={() => heroSend({ type: 'heroBuy', id })}>
+                    <WalletIcon size={14} /> {fmtNum(d.price)}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div class="gear-bonus small">
+        {stats
+          .filter(([k]) => b[k] > 0)
+          .map(([k, s]) => (
+            <span class={`tag ${b[k] >= BONUS_CAP[k] ? 'capped' : ''}`}>{s}</span>
+          ))}
+        {stats.every(([k]) => b[k] === 0) && <span class="muted">{t('gearNoBonus')}</span>}
+      </div>
+      <div class="muted tiny">{t('gearHint')}</div>
+    </div>
+  );
+}
+
+function statText(st: GearStat, v: number): string {
+  if (st === 'tipPct') return t('bonusTips', { n: Math.round(v * 100) });
+  if (st === 'patienceMs') return t('bonusPatience', { n: (v / 1000).toFixed(1) });
+  if (st === 'energyCut') return t('bonusEnergy', { n: v });
+  if (st === 'xpPct') return t('bonusXp', { n: Math.round(v * 100) });
+  return t('bonusDiscount', { n: Math.round(v * 100) });
+}
+
+HERO_SECTIONS.splice(1, 0, HeroGear);
+
+HERO_CARD_SECTIONS.unshift(({ card }) => {
+  const ids = Object.values(card.equip);
+  if (!ids.length) return null;
+  return (
+    <div class="small">
+      🧥 {t('heroGear')}: {ids.map((id) => itemDef(id)?.icon ?? '📦').join(' ')}
+    </div>
+  );
+});
