@@ -30,6 +30,9 @@ describe('склад: «пополнить до нормы» и холодиль
     s.money = 5000;
     expect(() => apply(s, { actor: 'm', cmd: { type: 'supplyRun', items: { milk_oat: 1 } }, at: T0 })).toThrow('no_fridge');
     s.levels.fridge = 2;
+    // растительное молоко — с 3-го уровня кофейни
+    expect(() => apply(s, { actor: 'm', cmd: { type: 'supplyRun', items: { milk_oat: 1 } }, at: T0 })).toThrow('no_fridge');
+    s.level = 3;
     expect(() => apply(s, { actor: 'm', cmd: { type: 'supplyRun', items: { milk_oat: 1 } }, at: T0 })).not.toThrow();
   });
 });

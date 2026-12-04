@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG, DECOR_BY_ID, DRINKS, WALLPAPERS, defaultWallpaper, inSeason, type Role } from './content';
 import { cupDiff, expectedCup, nextStep } from './assembly';
-import { advance, guestPrice, apply, createCafe, homeEffects, digestFor, energyNow, happyRatingMult, vitalsNow, freeRoles, getPlayer, guestsPerShift, makeShiftPlan, migrate, waveArrivals, shiftSegments, NPC_ID, npcCoveredRoles, rating, roleCount, slotEffects, todayMenu, weekId } from './engine';
+import { advance, availableMoney, teamMax, guestPrice, apply, createCafe, homeEffects, digestFor, energyNow, happyRatingMult, vitalsNow, freeRoles, getPlayer, guestsPerShift, makeShiftPlan, migrate, waveArrivals, shiftSegments, NPC_ID, npcCoveredRoles, rating, roleCount, slotEffects, todayMenu, weekId } from './engine';
 import type { CafeState, Command, GuestResult } from './types';
+import { LEVELS, drinkLevel, examDrinks } from './orders';
 
 const T0 = Date.UTC(2026, 10, 2, 9, 0, 0); // понедельник
 const H = 3600_000;
 
 function fresh(role: Role = 'barista'): CafeState {
   return createCafe({ code: 'TEST1', owner: { id: 'a', name: 'Аня' }, role, npcName: 'Артур', cafeName: 'Тест', now: T0 });
+}
+
+/** Кофейня высшего уровня — для проверок команды (лимит людей растёт с уровнем). */
+function big(role: Role = 'barista'): CafeState {
+  const s = fresh(role);
+  s.level = 5;
+  return s;
 }
 
 function run(s: CafeState, actor: string, cmd: Command, at: number) {
@@ -40,7 +48,7 @@ describe('создание и вступление', () => {
   });
 
   it('новичок попадает в команду, только когда одобрили все', () => {
-    let s = join(fresh('barista'), 'b'); // b — менеджер, сосед ушёл
+    let s = join(big('barista'), 'b'); // b — менеджер, сосед ушёл
     expect(getPlayer(s, 'b')!.role).toBe('manager');
     expect(s.players.some((p) => p.isNpc)).toBe(false);
     s = run(s, 'c', { type: 'apply', player: { id: 'c', name: 'C' }, key: s.inviteKey, role: 'barista' }, T0).state;
@@ -52,7 +60,7 @@ describe('создание и вступление', () => {
   });
 
   it('один отказ снимает заявку; заявка сгорает через 48 ч', () => {
-    let s = join(fresh('barista'));
+    let s = join(big('barista'));
     s = run(s, 'c', { type: 'apply', player: { id: 'c', name: 'C' }, key: s.inviteKey, role: 'barista' }, T0).state;
     s = run(s, 'b', { type: 'rejectApplication', id: 'c' }, T0).state;
     expect(s.applications).toHaveLength(0);
@@ -61,13 +69,16 @@ describe('создание и вступление', () => {
     expect(s.applications).toHaveLength(0);
   });
 
-  it('лимиты: до 5 человек, до 4 барист, до 2 менеджеров', () => {
-    let s = join(fresh('barista'), 'b', T0, 'manager');
+  it('лимиты: команда растёт с уровнем (2 → 6), до 2 менеджеров', () => {
+    expect(() => join(fresh('barista'), 'b', T0, 'manager')).not.toThrow();
+    expect(() => join(join(fresh('barista'), 'b', T0, 'manager'), 'c', T0, 'barista')).toThrow('cafe_full');
+    let s = join(big('barista'), 'b', T0, 'manager');
     s = join(s, 'c', T0, 'manager');
     expect(() => run(s, 'd', { type: 'apply', player: { id: 'd', name: 'D' }, key: s.inviteKey, role: 'manager' }, T0)).toThrow('role_full');
     s = join(s, 'd', T0, 'barista');
     s = join(s, 'e', T0, 'barista');
-    expect(s.players.filter((p) => !p.isNpc)).toHaveLength(5);
+    s = join(s, 'g', T0, 'barista');
+    expect(s.players.filter((p) => !p.isNpc)).toHaveLength(6);
     expect(() => run(s, 'f', { type: 'apply', player: { id: 'f', name: 'F' }, key: s.inviteKey, role: 'barista' }, T0)).toThrow('cafe_full');
     expect(freeRoles(s)).toEqual([]);
   });
@@ -83,7 +94,7 @@ describe('создание и вступление', () => {
 
 describe('касса, кабинет, смена роли', () => {
   it('касса одна: пока один бариста на смене, второй не может встать', () => {
-    let s = join(join(fresh('barista')), 'c', T0, 'barista');
+    let s = join(join(big('barista')), 'c', T0, 'barista');
     s = run(s, 'a', { type: 'startShift' }, T0).state;
     expect(() => run(s, 'c', { type: 'startShift' }, T0 + 1000)).toThrow('counter_busy');
     // смена кончилась — касса свободна
@@ -91,7 +102,7 @@ describe('касса, кабинет, смена роли', () => {
   });
 
   it('кабинет один: второй менеджер ждёт 3 минуты или выхода первого', () => {
-    let s = join(join(fresh('barista')), 'c', T0, 'manager'); // b и c — менеджеры
+    let s = join(join(big('barista')), 'c', T0, 'manager'); // b и c — менеджеры
     s = run(s, 'b', { type: 'enterOffice' }, T0).state;
     expect(() => run(s, 'c', { type: 'enterOffice' }, T0 + 1000)).toThrow('office_busy');
     expect(() => run(s, 'c', { type: 'unlockDrink', id: 'latte' }, T0 + 1000)).toThrow('office_busy');
@@ -103,7 +114,7 @@ describe('касса, кабинет, смена роли', () => {
   });
 
   it('смена роли: можно в свободную, нельзя оставить роль без людей', () => {
-    let s = join(fresh('barista')); // a — бариста, b — менеджер
+    let s = join(big('barista')); // a — бариста, b — менеджер
     expect(() => run(s, 'a', { type: 'switchRole', role: 'manager' }, T0)).toThrow('last_in_role');
     s = join(s, 'c', T0, 'barista');
     s = run(s, 'a', { type: 'switchRole', role: 'manager' }, T0).state;
@@ -320,7 +331,7 @@ describe('смена', () => {
   it('сезонные рафы ставятся в меню дня только в свой сезон', () => {
     expect(inSeason('rafPumpkin', Date.UTC(2026, 10, 5))).toBe(true);
     expect(inSeason('rafGingerbread', Date.UTC(2026, 10, 5))).toBe(false);
-    let s: CafeState = { ...fresh('manager'), money: 5000 };
+    let s: CafeState = { ...big('manager'), money: 5000 };
     s = run(s, 'a', { type: 'unlockDrink', id: 'rafGingerbread' }, T0).state;
     expect(s.featured).toContain('rafGingerbread');
     expect(todayMenu(s, T0)).not.toContain('rafGingerbread');
@@ -796,6 +807,7 @@ describe('заказы', () => {
 
   it('пока один собирает заказ, другой не встанет за стойку', () => {
     let s = team();
+    s.level = 2;
     s = join(s, 'c', T0, 'barista');
     s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
     const o = acceptable(s);
@@ -819,58 +831,96 @@ describe('заказы', () => {
   });
 });
 
-describe('звёзды и инспектор', () => {
-  function ready(): CafeState {
-    let s: CafeState = { ...fresh('manager'), money: 20000 };
+describe('уровень кофейни и экзамен инспектора', () => {
+  function ready(level = 1): CafeState {
+    let s: CafeState = { ...fresh('manager'), money: 200000 };
     s = join(s, 'b', T0, 'barista');
+    s.level = level;
     s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
-    s.ratingRecent = Array(30).fill(0.95);
-    s.menu = DRINKS ? (Object.keys(DRINKS) as CafeState['menu']).slice(0, 8) : s.menu;
-    s.orders.completed = 1;
+    s.ratingRecent = Array(30).fill(0.99);
+    const exam = examDrinks(level);
+    s.menu = [...new Set([...s.menu, ...exam])];
+    s.featured = [...exam];
     return s;
   }
 
-  it('без выполненного чек-листа инспектора не позвать', () => {
-    const s = { ...fresh('manager'), money: 20000 };
-    expect(() => run(s, 'a', { type: 'inviteInspector' }, T0)).toThrow('stars_reqs');
+  it('экзаменационные напитки — три самых сложных напитка уровня', () => {
+    expect(examDrinks(1)).toHaveLength(3);
+    for (const d of examDrinks(2)) expect(drinkLevel(d)).toBe(2);
   });
 
-  it('инспектор приходит в следующую смену; без ошибок — звезда, цены и гости растут', () => {
+  it('напиток выше уровня кофейни не открыть', () => {
+    const s = { ...fresh('manager'), money: 20000 };
+    expect(() => run(s, 'a', { type: 'unlockDrink', id: 'mocha' }, T0)).toThrow('level_locked');
+  });
+
+  it('без экзаменационных напитков в меню заявку не подать', () => {
+    const s = ready();
+    s.featured = [];
+    expect(() => run(s, 'a', { type: 'requestLevelUp' }, T0)).toThrow('lvl_exam');
+  });
+
+  it('заявка замораживает деньги, инспектор приходит, идеальная смена поднимает уровень', () => {
     let s = ready();
-    s = run(s, 'a', { type: 'inviteInspector' }, T0).state;
-    expect(s.money).toBe(20000 - 500);
-    expect(s.stars.pending).toBeTruthy();
+    s = run(s, 'a', { type: 'requestLevelUp' }, T0).state;
+    const cost = LEVELS[1].cost;
+    expect(s.money).toBe(200000 - cost * 0.05);
+    expect(availableMoney(s)).toBe(200000 - cost * 1.05);
+    expect(() => run(s, 'a', { type: 'unlockDrink', id: 'doppio' }, T0)).not.toThrow();
     const guests0 = guestsPerShift(s, T0);
     const r = perfectShift(s, 'b', T0 + 1000);
     expect(r.summary!.inspection?.pass).toBe(true);
-    expect(r.state.stars.n).toBe(1);
-    expect(r.state.stars.pending).toBeUndefined();
+    expect(r.state.level).toBe(2);
+    expect(r.state.money).toBeLessThan(s.money - cost + 10000);
+    expect(r.state.levelUp.pending).toBeUndefined();
     expect(guestsPerShift(r.state, T0)).toBe(Math.min(CONFIG.shiftGuestCap + 1, guests0 + 1));
-    const plan = run(r.state, 'b', { type: 'startShift' }, T0 + 5 * H).shiftPlan!;
-    expect(plan.priceMult).toBeCloseTo(1.04);
+    expect(teamMax(r.state)).toBe(3);
   });
 
-  it('ошибка в напитке инспектора — звезды нет, повтор через сутки', () => {
+  it('ошибка в напитке инспектора — уровень прежний, деньги разморожены, повтор через сутки', () => {
     let s = ready();
-    s = run(s, 'a', { type: 'inviteInspector' }, T0).state;
+    s = run(s, 'a', { type: 'requestLevelUp' }, T0).state;
+    const money = s.money;
     const started = run(s, 'b', { type: 'startShift' }, T0 + 1000);
-    const plan = started.shiftPlan!;
-    const k = plan.guests.findIndex((g) => g.inspector);
+    const k = started.shiftPlan!.guests.findIndex((g) => g.inspector);
     expect(k).toBeGreaterThanOrEqual(0);
-    const results: GuestResult[] = plan.guests.map((_, i) => ({ i, outcome: i === k ? 'wrong' : 'served', waitMs: 1000 }));
+    expect(examDrinks(1)).toContain(started.shiftPlan!.guests[k].order);
+    const results: GuestResult[] = started.shiftPlan!.guests.map((_, i) => ({ i, outcome: i === k ? 'wrong' : 'served', waitMs: 1000 }));
     const r = run(started.state, 'b', { type: 'finishShift', results, cleanliness: 1 }, T0 + 60_000);
     expect(r.summary!.inspection?.pass).toBe(false);
     expect(r.summary!.inspection?.reasons).toContain('drink');
-    expect(r.state.stars.n).toBe(0);
-    expect(() => run(r.state, 'a', { type: 'inviteInspector' }, T0 + 2 * H)).toThrow('inspector_wait');
-    expect(() => run(r.state, 'a', { type: 'inviteInspector' }, T0 + 25 * H)).not.toThrow();
+    expect(r.state.level).toBe(1);
+    expect(availableMoney(r.state)).toBe(r.state.money);
+    expect(r.state.money).toBeGreaterThanOrEqual(money);
+    expect(() => run(r.state, 'a', { type: 'requestLevelUp' }, T0 + 2 * H)).toThrow('lvl_retry');
   });
 
-  it('брошенная смена проверку не тратит', () => {
+  it('провал всей смены — не пройти, даже если инспектор доволен', () => {
     let s = ready();
-    s = run(s, 'a', { type: 'inviteInspector' }, T0).state;
+    s = run(s, 'a', { type: 'requestLevelUp' }, T0).state;
+    const started = run(s, 'b', { type: 'startShift' }, T0 + 1000);
+    const results: GuestResult[] = started.shiftPlan!.guests.map((g, i) => ({ i, outcome: g.inspector ? 'served' : 'left', waitMs: 1000 }));
+    const r = run(started.state, 'b', { type: 'finishShift', results, cleanliness: 1 }, T0 + 60_000);
+    expect(r.summary!.inspection?.reasons).toContain('rating');
+    expect(r.state.level).toBe(1);
+  });
+
+  it('брошенная смена заявку не тратит', () => {
+    let s = ready();
+    s = run(s, 'a', { type: 'requestLevelUp' }, T0).state;
     s = run(s, 'b', { type: 'startShift' }, T0 + 1000).state;
     s = run(s, 'b', { type: 'abandonShift' }, T0 + 2000).state;
-    expect(s.stars.pending).toBeTruthy();
+    expect(s.levelUp.pending).toBeTruthy();
+  });
+
+  it('перенос со звёзд: уровень вмещает всех сотрудников', () => {
+    let s = big('manager');
+    s = join(s, 'b', T0, 'barista');
+    s = join(s, 'c', T0, 'barista');
+    const old = s as Partial<CafeState>;
+    delete old.level;
+    old.stars = { n: 0 };
+    const m = migrate(old as CafeState);
+    expect(m.level).toBe(2); // трое не помещаются в 1-й уровень (2 человека)
   });
 });

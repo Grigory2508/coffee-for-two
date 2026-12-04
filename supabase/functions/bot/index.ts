@@ -96,12 +96,12 @@ function describe(s: CafeState, e: LogEntry, lang: Lang): string | null {
       const c = ORDER_CLIENTS[p.client as ClientId]?.name[lang] ?? '';
       return ru ? `Не успели заказ для «${c}» 😔` : `Missed the order for ${c} 😔`;
     }
-    case 'inspector_invited':
-      return ru ? `${who} пригласил(а) инспектора — он придёт в следующую смену 🕵` : `${who} invited the inspector — they come on the next shift 🕵`;
-    case 'star_gained':
-      return ru ? `Инспектор доволен: у кофейни ${p.n} ★ 🎉` : `The inspector is pleased: the café has ${p.n} ★ 🎉`;
-    case 'inspection_failed':
-      return ru ? 'Инспектор ушёл недовольным — звезды пока нет' : 'The inspector left unhappy — no star yet';
+    case 'level_requested':
+      return ru ? `${who} подал(а) заявку на уровень ${p.n} — инспектор придёт в ближайшую смену 🕵` : `${who} applied for level ${p.n} — the inspector comes on the next shift 🕵`;
+    case 'level_up':
+      return ru ? `Инспектор доволен: у кофейни уровень ${p.n} ★ 🎉` : `The inspector is pleased: the café is now level ${p.n} ★ 🎉`;
+    case 'level_failed':
+      return ru ? 'Инспектор ушёл недовольным — уровень пока прежний' : 'The inspector left unhappy — the level stays';
     case 'cat_adopted':
       return ru ? `У вас котёнок: ${p.name} 🐈` : `You adopted a kitten: ${p.name} 🐈`;
     default:

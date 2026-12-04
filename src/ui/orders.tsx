@@ -1,8 +1,8 @@
 // Заказы (доска, карточка на стойке, план сборки) и звёзды заведения.
 import { DESSERTS, DRINKS, MILKS, STOCK_PACKS, recipeUsage, type StockId } from '../core/content';
 import { CONFIG } from '../core/content';
-import { counterHolder, getPlayer, starChecksFor, vitalsNow } from '../core/engine';
-import { ORDER_CLIENTS, STAR_REQS, STARS_MAX, lineUnitPrice, orderDone, orderSlots, orderTotal, type Order } from '../core/orders';
+import { availableMoney, cafeLevel, counterHolder, getPlayer, levelChecks, vitalsNow } from '../core/engine';
+import { DRINK_LEVEL, LEVELS, LEVEL_FEE, LEVEL_MAX, ORDER_CLIENTS, examDrinks, examExtra, lineUnitPrice, orderDone, orderSlots, orderTotal, type Order } from '../core/orders';
 import type { CafeState, ShiftGuest, ShiftPlan } from '../core/types';
 import { fmtDuration, fmtNum, L, t } from '../i18n';
 import { DessertIcon, MilkIcon } from './icons';
@@ -152,7 +152,7 @@ export function OrdersBoard({ onAssemble }: { onAssemble?: (id: string) => void 
   const { state, me } = useGame();
   const p = getPlayer(state, me.id);
   const isManager = p?.role === 'manager';
-  const slots = orderSlots(state.stars?.n ?? 0);
+  const slots = orderSlots(cafeLevel(state));
   const full = state.orders.active.length >= slots;
   return (
     <>
@@ -182,83 +182,101 @@ export function OrdersBoard({ onAssemble }: { onAssemble?: (id: string) => void 
 }
 
 const CHECK_LABEL: Record<string, string> = {
-  rating: 'starReqRating',
-  drinks: 'starReqDrinks',
-  orders: 'starReqOrders',
-  machine: 'starReqMachine',
-  slots: 'starReqSlots',
-  big: 'starReqBig',
-  hall: 'starReqHall',
+  money: 'lvlReqMoney',
+  rating: 'lvlReqRating',
+  exam: 'lvlReqExam',
+  stock: 'lvlReqStock',
+  barista: 'lvlReqBarista',
 };
 
 export function StarRow({ n, size = 18 }: { n: number; size?: number }) {
   return (
-    <span class="star-row" style={{ fontSize: `${size}px` }} aria-label={t('starsOf', { n, m: STARS_MAX })}>
-      {Array.from({ length: STARS_MAX }, (_, i) => (
+    <span class="star-row" style={{ fontSize: `${size}px` }} aria-label={t('starsOf', { n, m: LEVEL_MAX })}>
+      {Array.from({ length: LEVEL_MAX }, (_, i) => (
         <i class={i < n ? 'on' : ''}>★</i>
       ))}
     </span>
   );
 }
 
-/** Звёзды заведения: чек-лист следующей звезды и вызов инспектора. */
-export function StarsCard() {
+const drinkName = (id: string) => (id === 'altMilk' ? t('altMilkWord') : DRINKS[id as keyof typeof DRINKS] ? L(DRINKS[id as keyof typeof DRINKS].name) : id);
+
+/** Уровень кофейни: что даёт, что откроется дальше, заявка с экзаменом инспектора. */
+export function LevelCard() {
   const { state, me, now, send } = useGame();
   const p = getPlayer(state, me.id);
-  const n = state.stars?.n ?? 0;
-  const checks = starChecksFor(state);
-  const req = STAR_REQS[n];
-  const ready = checks.every((c) => c.ok);
-  const wait = state.stars?.failAt ? state.stars.failAt + CONFIG.inspectorRetryMs - now : 0;
-  const last = state.stars?.last;
+  const lvl = cafeLevel(state);
+  const next = LEVELS[lvl];
+  const pend = state.levelUp?.pending;
+  const last = state.levelUp?.last;
+  const checks = levelChecks(state, now).filter((c) => CHECK_LABEL[c.key]);
+  const blocked = levelChecks(state, now).filter((c) => !c.ok);
+  const retry = blocked.find((c) => c.key === 'retry');
+  const exam = examDrinks(lvl);
+  const extra = examExtra(lvl);
+  const nextDrinks = next ? Object.entries(DRINK_LEVEL).filter(([, l]) => l === lvl + 1).map(([d]) => d) : [];
   return (
     <>
       <div class="card stars-card">
-        <div class="card-title">🏅 {t('starsTitle')}</div>
+        <div class="card-title">🏅 {t('levelTitle', { n: lvl })}</div>
         <div class="stars-big">
-          <StarRow n={n} size={30} />
+          <StarRow n={lvl} size={30} />
         </div>
-        <div class="muted small center">{t('starsHint')}</div>
-        {n > 0 && <div class="small center">{t('starsPerks', { g: n, p: Math.round(n * CONFIG.starPriceStep * 100), o: orderSlots(n) })}</div>}
+        <div class="muted small center">{t('levelHint')}</div>
+        <div class="small center">{t('levelPerks', { g: lvl - 1, p: Math.round((lvl - 1) * CONFIG.starPriceStep * 100), t: LEVELS[lvl - 1].team, o: orderSlots(lvl) })}</div>
       </div>
       {last && (
         <div class={`card inspection-last ${last.pass ? 'pass' : 'fail'}`}>
-          <b>{last.pass ? `🎉 ${t('inspectionPassed', { n })}` : `🕵 ${t('inspectionFailed')}`}</b>
+          <b>{last.pass ? `🎉 ${t('levelPassed', { n: last.level })}` : `🕵 ${t('levelFailed')}`}</b>
           {!last.pass && <div class="small">{last.reasons.map((r) => t(`inspFail_${r}`)).join(' · ')}</div>}
         </div>
       )}
-      {req ? (
+      {next ? (
         <div class="card">
-          <div class="card-title">{t('nextStar', { n: n + 1 })}</div>
+          <div class="card-title">{t('nextLevel', { n: lvl + 1 })}</div>
+          <div class="small">{t('nextLevelGives', { t: next.team, o: next.orders })}{next.bigOrders && !LEVELS[lvl - 1].bigOrders ? ` · ${t('bigOrdersWord')}` : ''}</div>
+          {nextDrinks.length > 0 && <div class="small muted">{t('nextLevelDrinks')}: {nextDrinks.map(drinkName).join(', ')}</div>}
+          <div class="exam-box">
+            <b class="small">🕵 {t('examTitle')}</b>
+            <div class="small">{exam.map(drinkName).join(' · ')}</div>
+            <div class="muted small">{extra === 'altMilk' ? t('examAltMilk') : extra === 'altMilkOrDessert' ? t('examAltOrDessert') : t('examPlain')}</div>
+          </div>
           <ul class="star-checks">
             {checks.map((c) => (
               <li class={c.ok ? 'ok' : ''}>
                 <span>{c.ok ? '✅' : '⬜'}</span>
-                <span class="grow">{t(CHECK_LABEL[c.key])}</span>
-                <b>
-                  {c.key === 'rating' ? c.have.toFixed(1) : c.have} / {c.key === 'rating' ? c.need.toFixed(1) : c.need}
-                </b>
+                <span class="grow">
+                  {t(CHECK_LABEL[c.key])}
+                  {!c.ok && c.missing?.length ? <i class="muted"> — {c.missing.map(drinkName).join(', ')}</i> : null}
+                </span>
+                {c.need !== undefined && (
+                  <b>
+                    {c.key === 'money' ? fmtNum(Number(c.have)) : c.have} / {c.key === 'money' ? fmtNum(Number(c.need)) : c.need}
+                  </b>
+                )}
               </li>
             ))}
           </ul>
-          {state.stars?.pending ? (
-            <div class="locked-note center">🕵 {t('inspectorComing')}</div>
+          {checks.some((c) => c.key === 'rating' && !c.ok) && <div class="muted small">💡 {t('ratingTip')}</div>}
+          {pend ? (
+            <div class="locked-note center">🕵 {t('inspectorComing')} · ❄️ {t('moneyFrozen', { n: fmtNum(pend.frozen) })}</div>
           ) : p?.role === 'manager' ? (
             <>
-              <button class="btn primary wide" disabled={!ready || wait > 0 || state.money < req.cost} onClick={() => send({ type: 'inviteInspector' })}>
-                🕵 {t('inviteInspector', { c: fmtNum(req.cost) })}
+              <button class="btn primary wide" disabled={blocked.length > 0} onClick={() => send({ type: 'requestLevelUp' })}>
+                🕵 {t('requestLevel', { c: fmtNum(next.cost) })}
               </button>
-              {wait > 0 && <div class="muted small center">{t('inspectorRetry', { t: fmtDuration(wait) })}</div>}
-              {ready && wait <= 0 && state.money < req.cost && <div class="muted small center">{t('err_no_money', { cost: req.cost })}</div>}
+              <div class="muted small center">{t('levelFee', { f: fmtNum(Math.round(next.cost * LEVEL_FEE)) })}</div>
+              {retry && <div class="muted small center">{t('inspectorRetry', { t: `${retry.have} ч` })}</div>}
             </>
           ) : (
-            <div class="muted small center">{t('inspectorManager')}</div>
+            <div class="muted small center">{t('levelManager')}</div>
           )}
-          <div class="muted small">{t('inspectorHow')}</div>
+          <div class="muted small">{t('levelHow')}</div>
         </div>
       ) : (
-        <div class="card center">🏆 {t('starsMax')}</div>
+        <div class="card center">🏆 {t('levelMax')}</div>
       )}
+      {availableMoney(state) < state.money && <div class="muted small center">❄️ {t('moneyFrozenNote', { n: fmtNum(state.money - availableMoney(state)) })}</div>}
     </>
   );
 }
@@ -266,6 +284,6 @@ export function StarsCard() {
 /** Плашка на «Стойке»: инспектор придёт в эту смену. */
 export function InspectorBanner() {
   const { state } = useGame();
-  if (!state.stars?.pending) return null;
-  return <div class="card inspector-banner">🕵 {t('inspectorBanner')}</div>;
+  if (!state.levelUp?.pending) return null;
+  return <div class="card inspector-banner">🕵 {t('inspectorBanner', { n: state.levelUp.pending.target })}</div>;
 }

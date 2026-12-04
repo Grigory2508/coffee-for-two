@@ -50,7 +50,7 @@ import {
   type StockId,
 } from './content.ts';
 import { hashString, mulberry32, pick } from './rng.ts';
-import { ORDER_CLIENTS, STAR_REQS, STARS_MAX, genOffers, newOrders, orderSlots, starChecks, type Order, type StarCheck } from './orders.ts';
+import { ALT_MILK_LEVEL, LEVELS, LEVEL_FEE, LEVEL_MAX, ORDER_CLIENTS, drinkLevel, examDrinks, examExtra, genOffers, newOrders, orderSlots, type LevelCheck, type Order } from './orders.ts';
 import {
   GameError,
   type CafeState,
@@ -126,7 +126,7 @@ export function roleCount(s: CafeState, role: Role): number {
 
 /** Роли, в которые сейчас можно прийти или перейти (с учётом лимитов и общего штата). */
 export function freeRoles(s: CafeState): Role[] {
-  if (humans(s).length >= CONFIG.maxStaff) return [];
+  if (humans(s).length >= teamMax(s)) return [];
   return ROLE_LIST.filter((r) => roleCount(s, r) < CONFIG.roleMax[r]);
 }
 
@@ -369,7 +369,9 @@ export function slotEffects(s: CafeState) {
 
 /** Виды молока и сливок в холодильнике. */
 export function availableMilks(s: CafeState): MilkKind[] {
-  return FRIDGE_KINDS[slotLevel(s, 'fridge') - 1];
+  const kinds = FRIDGE_KINDS[slotLevel(s, 'fridge') - 1];
+  // растительное молоко открывается с 3-го уровня кофейни
+  return cafeLevel(s) >= ALT_MILK_LEVEL ? kinds : kinds.filter((k) => k === 'regular');
 }
 
 /** Десерты, которые сейчас лежат на витрине. */
@@ -398,8 +400,8 @@ export function guestsPerShift(s: CafeState, now = s.updatedAt): number {
   let n = CONFIG.shiftBaseGuests;
   for (const k of Object.keys(AUDIENCE_GUESTS) as (keyof typeof AUDIENCE_GUESTS)[]) if (a[k]) n += AUDIENCE_GUESTS[k];
   n += s.marketing?.guests ?? 0;
-  const stars = s.stars?.n ?? 0;
-  return Math.min(CONFIG.shiftGuestCap + stars, n + stars);
+  const extra = cafeLevel(s) - 1;
+  return Math.min(CONFIG.shiftGuestCap + extra, n + extra);
 }
 
 export function canMake(stock: Record<StockId, number>, drink: DrinkId, milk: MilkKind = 'regular'): boolean {
@@ -507,7 +509,8 @@ export function createCafe(opts: {
     orders: newOrders(),
     rep: 0,
     assembly: null,
-    stars: { n: 0 },
+    level: 1,
+    levelUp: {},
     levels: { machine: 1, fridge: 1, storage: 1, vitrine: 1 },
     dessertFresh: {},
     hall: newHall(),
@@ -774,7 +777,7 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
     if (DRINKS[order].recipe.dairy) {
       let wantMilk: MilkKind = 'regular';
       if (forcedPlant) wantMilk = weighted(rnd, ALT_MILKS.filter(([k]) => milks.includes(k)));
-      else if (rnd() < CONFIG.altMilkShare) wantMilk = weighted(rnd, ALT_MILKS);
+      else if (cafeLevel(s) >= ALT_MILK_LEVEL && rnd() < CONFIG.altMilkShare) wantMilk = weighted(rnd, ALT_MILKS);
       if (milks.includes(wantMilk)) g.milk = wantMilk;
       else {
         if (rnd() < CONFIG.noMilkLeave) {
@@ -821,9 +824,9 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
   guests.forEach((g, i) => (g.arriveMs = times[i]));
 
   // Инспектор: в первую смену после вызова — особый гость со сложным заказом
-  if (s.stars?.pending && actor !== NPC_ID && guests.length) {
+  if (s.levelUp?.pending && actor !== NPC_ID && guests.length) {
     const k = Math.min(guests.length - 1, Math.floor(guests.length / 3));
-    const insp = inspectorGuest(s, menu, milks, vit, rnd, patience);
+    const insp = inspectorGuest(s, milks, vit, rnd, patience);
     if (insp) guests[k] = { ...insp, arriveMs: guests[k].arriveMs };
   }
   // Постоянный гость: следующий по очереди незаконченной истории
@@ -847,27 +850,23 @@ export function makeShiftPlan(s: CafeState, actor: PlayerId, now: number): Shift
   }
   // С собой или здесь: постоянные гости всегда остаются (их истории — за столиком)
   for (const g of guests) g.takeaway = g.count ? true : g.inspector ? false : !g.regular && rnd() < CONFIG.takeawayShare;
-  const priceMult = 1 + CONFIG.starPriceStep * (s.stars?.n ?? 0);
+  const priceMult = 1 + CONFIG.starPriceStep * (cafeLevel(s) - 1);
   return { v: 2, seed, startedAt: now, durationMs, segments: segs, guests, walkouts, catInCafe: catInCafe(s), tipBonus: s.marketing?.tipBonus ?? 0, priceMult };
 }
 
-/** Заказ инспектора: самый сложный напиток из меню дня, другое молоко, если есть, и десерт. */
-function inspectorGuest(s: CafeState, menu: DrinkId[], milks: MilkKind[], vit: Record<string, number>, rnd: () => number, patience: number): ShiftGuest | null {
-  const score = (d: DrinkId) => {
-    const r = DRINKS[d].recipe;
-    return (r.flavor ? 1 : 0) + (r.dairy ? 1 : 0) + (r.topping ? 1 : 0) + (r.whip ? 1 : 0) + (r.ice ? 1 : 0);
-  };
-  const ok = menu.filter((d) => canMake(s.stock, d));
-  if (!ok.length) return null;
-  const top = [...ok].sort((a, b) => score(b) - score(a)).slice(0, 3);
-  const order = top[Math.floor(rnd() * top.length) % top.length];
+/** Заказ инспектора: один из трёх экзаменационных напитков уровня; на верхних уровнях — другое молоко или десерт. */
+function inspectorGuest(s: CafeState, milks: MilkKind[], vit: Record<string, number>, rnd: () => number, patience: number): ShiftGuest | null {
+  const lvl = cafeLevel(s);
+  const exam = examDrinks(lvl).filter((d) => canMake(s.stock, d));
+  if (!exam.length) return null;
+  const order = exam[Math.floor(rnd() * exam.length) % exam.length];
   const g: ShiftGuest = { order, milk: 'regular', patienceMs: Math.round((patience + 4000) * CONFIG.patienceMult), arriveMs: 0, inspector: true };
-  if (DRINKS[order].recipe.dairy) {
-    const alt = milks.filter((m) => m !== 'regular' && canMake(s.stock, order, m));
-    if (alt.length) g.milk = alt[Math.floor(rnd() * alt.length) % alt.length];
-  }
+  const extra = examExtra(lvl);
+  const alt = DRINKS[order].recipe.dairy ? milks.filter((m) => m !== 'regular' && canMake(s.stock, order, m)) : [];
   const ds = DESSERT_ORDER.filter((d) => (vit[d] ?? 0) > 0).sort((a, b) => DESSERTS[b].pop - DESSERTS[a].pop);
-  if (ds.length) {
+  const wantDessert = extra === 'altMilkOrDessert' && (!alt.length || rnd() < 0.5) && ds.length;
+  if (extra !== 'none' && alt.length && !wantDessert) g.milk = alt[Math.floor(rnd() * alt.length) % alt.length];
+  if (wantDessert) {
     g.dessert = ds[0];
     vit[ds[0]] -= 1;
   }
@@ -900,7 +899,7 @@ export interface ShiftSummary {
   team?: number;
   toBudget?: number;
   /** Итог проверки инспектора, если он был в смене. */
-  inspection?: { pass: boolean; reasons: string[]; stars: number };
+  inspection?: { pass: boolean; reasons: string[]; level: number };
 }
 
 export function tipFor(p: Player, g: ShiftGuest, waitMs: number, cat: boolean, tipBonus = 0): number {
@@ -1005,26 +1004,26 @@ function resolveShift(s: CafeState, actor: PlayerId, plan: ShiftPlan, results: G
   addPoints(s, p, sum.points, at);
   dailyProgress(s, p, at);
   addLog(s, at, actor, 'shift_done', { earned: sum.earned, served: sum.served, total: plan.guests.length });
-  // Проверка инспектора: брошенная смена (без результатов) проверку не тратит
-  if (inspOutcome !== null && results.length && s.stars?.pending) {
-    const next = s.stars.n;
-    const req = STAR_REQS[next];
+  // Экзамен инспектора: брошенная смена (без результатов) заявку не тратит
+  const pend = s.levelUp?.pending;
+  if (inspOutcome !== null && results.length && pend) {
+    const req = LEVELS[pend.target - 1];
     const avg = sats.length ? sats.reduce((a, b) => a + b, 0) / sats.length : 0;
     const reasons: string[] = [];
     if (inspOutcome !== 'served') reasons.push('drink');
-    if (req && avg * 5 < req.rating) reasons.push('rating');
-    if (sum.left > 1) reasons.push('left');
+    if (avg * 5 < req.rating - 1e-9) reasons.push('rating');
     const pass = reasons.length === 0;
-    delete s.stars.pending;
-    s.stars.last = { at, pass, reasons };
+    delete s.levelUp.pending;
     if (pass) {
-      s.stars.n = Math.min(STARS_MAX, next + 1);
-      addLog(s, at, actor, 'star_gained', { n: s.stars.n });
+      s.money -= pend.frozen;
+      s.level = pend.target;
+      addLog(s, at, actor, 'level_up', { n: s.level });
     } else {
-      s.stars.failAt = at;
-      addLog(s, at, actor, 'inspection_failed', { n: next + 1 });
+      s.levelUp.failAt = at;
+      addLog(s, at, actor, 'level_failed', { n: pend.target });
     }
-    sum.inspection = { pass, reasons, stars: s.stars.n };
+    s.levelUp.last = { at, pass, reasons, level: s.level };
+    sum.inspection = { pass, reasons, level: s.level };
   }
   return sum;
 }
@@ -1113,7 +1112,21 @@ function syncAll(s: CafeState, at: number) {
 }
 
 function requireMoney(s: CafeState, cost: number) {
-  if (s.money < cost) throw new GameError('no_money', { cost });
+  if (availableMoney(s) < cost) throw new GameError(s.levelUp?.pending ? 'money_frozen' : 'no_money', { cost });
+}
+
+/** Деньги, которые можно тратить: бюджет минус замороженное под заявку на уровень. */
+export function availableMoney(s: CafeState): number {
+  return s.money - (s.levelUp?.pending?.frozen ?? 0);
+}
+
+export function cafeLevel(s: CafeState): number {
+  return Math.max(1, Math.min(LEVEL_MAX, s.level ?? 1));
+}
+
+/** Сколько людей может быть в команде на текущем уровне. */
+export function teamMax(s: CafeState): number {
+  return LEVELS[cafeLevel(s) - 1].team;
 }
 
 function requireRole(p: Player, role: Role) {
@@ -1146,7 +1159,7 @@ function removePlayer(s: CafeState, playerId: PlayerId, at: number) {
 }
 
 function checkCanAdd(s: CafeState, role: Role) {
-  if (humans(s).length >= CONFIG.maxStaff) throw new GameError('cafe_full', { max: CONFIG.maxStaff });
+  if (humans(s).length >= teamMax(s)) throw new GameError('cafe_full', { max: teamMax(s) });
   if (roleCount(s, role) >= CONFIG.roleMax[role]) throw new GameError('role_full', { role, max: CONFIG.roleMax[role] });
 }
 
@@ -1435,7 +1448,7 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       const o = s.orders.offers.find((x) => x.id === cmd.id);
       if (!o) throw new GameError('bad_item');
       if (o.deadline <= at) throw new GameError('order_late');
-      if (s.orders.active.length >= orderSlots(s.stars.n)) throw new GameError('order_slots', { n: orderSlots(s.stars.n) });
+      if (s.orders.active.length >= orderSlots(cafeLevel(s))) throw new GameError('order_slots', { n: orderSlots(cafeLevel(s)) });
       const missing = o.lines.filter((l) => l.drink && !s.menu.includes(l.drink)).map((l) => l.drink!);
       if (missing.length) throw new GameError('order_menu', { drink: missing[0] });
       s.orders.offers = s.orders.offers.filter((x) => x.id !== o.id);
@@ -1515,17 +1528,16 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       }
       break;
     }
-    case 'inviteInspector': {
-      const next = s.stars.n;
-      if (next >= STARS_MAX) throw new GameError('stars_max');
-      if (s.stars.pending) throw new GameError('inspector_pending');
-      if (s.stars.failAt && at - s.stars.failAt < CONFIG.inspectorRetryMs) throw new GameError('inspector_wait', { t: Math.ceil((CONFIG.inspectorRetryMs - (at - s.stars.failAt)) / 3_600_000) });
-      if (!starChecksFor(s).every((c) => c.ok)) throw new GameError('stars_reqs');
-      const cost = STAR_REQS[next].cost;
-      requireMoney(s, cost);
-      s.money -= cost;
-      s.stars.pending = { at, by: actor };
-      addLog(s, at, actor, 'inspector_invited', { n: next + 1 });
+    case 'requestLevelUp': {
+      const checks = levelChecks(s, at);
+      const bad = checks.find((c) => !c.ok);
+      if (bad) throw new GameError(`lvl_${bad.key}`, { have: String(bad.have ?? ''), need: String(bad.need ?? '') });
+      const target = cafeLevel(s) + 1;
+      const cost = LEVELS[target - 1].cost;
+      const fee = Math.round(cost * LEVEL_FEE);
+      s.money -= fee;
+      s.levelUp.pending = { at, by: actor, target, frozen: cost, fee };
+      addLog(s, at, actor, 'level_requested', { n: target });
       managerTaskDone(s, p, at);
       break;
     }
@@ -1555,6 +1567,7 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       const d = DRINKS[cmd.id];
       if (!d) throw new GameError('bad_item');
       if (s.menu.includes(cmd.id)) throw new GameError('owned');
+      if (drinkLevel(cmd.id) > cafeLevel(s)) throw new GameError('level_locked', { n: drinkLevel(cmd.id) });
       requireMoney(s, d.unlockCost);
       s.money -= d.unlockCost;
       s.menu.push(cmd.id);
@@ -2006,7 +2019,14 @@ function migrateMenu(x: CafeState) {
   if (!x.orders) x.orders = newOrders();
   if (typeof x.rep !== 'number') x.rep = 0;
   if (x.assembly === undefined) x.assembly = null;
-  if (!x.stars) x.stars = { n: 0 };
+  if (typeof x.level !== 'number') {
+    // Перенос со звёзд: уровень = звёзды + 1, но так, чтобы поместились все нынешние сотрудники
+    const fromStars = 1 + (x.stars?.n ?? 0);
+    const people = humans(x).length;
+    const forTeam = LEVELS.findIndex((l) => l.team >= people) + 1 || LEVEL_MAX;
+    x.level = Math.min(LEVEL_MAX, Math.max(fromStars, forTeam, 1));
+  }
+  if (!x.levelUp) x.levelUp = {};
   // Старые незавершённые смены (до пошаговой сборки) не продолжаются
   for (const [id, plan] of Object.entries(x.activeShifts ?? {})) if (plan.v !== 2) delete x.activeShifts[id];
 }
@@ -2023,11 +2043,12 @@ export function newCups(): CafeState['cups'] {
 /** Ежедневное обновление доски заказов и просрочка активных. */
 function ordersTick(s: CafeState, now: number) {
   if (!s.orders) s.orders = newOrders();
-  if (!s.stars) s.stars = { n: 0 };
+  if (!s.levelUp) s.levelUp = {};
+  if (typeof s.level !== 'number') s.level = 1;
   const day = dayKey(now);
   if (s.orders.day !== day) {
     s.orders.day = day;
-    s.orders.offers = genOffers(s.code, day, Date.parse(`${day}T00:00:00Z`), s.stars.n, s.menu);
+    s.orders.offers = genOffers(s.code, day, Date.parse(`${day}T00:00:00Z`), cafeLevel(s), s.menu);
   }
   s.orders.offers = s.orders.offers.filter((o) => o.deadline > now);
   const late = s.orders.active.filter((o) => o.deadline <= now);
@@ -2042,17 +2063,27 @@ function ordersTick(s: CafeState, now: number) {
   if (s.assembly && s.assembly.until <= now) s.assembly = null;
 }
 
-/** Чек-лист следующей звезды. */
-export function starChecksFor(s: CafeState): StarCheck[] {
-  const hall = Object.values(s.hall?.placed ?? {}).filter(Boolean).length;
-  return starChecks(s.stars?.n ?? 0, {
-    rating: rating(s),
-    levels: s.levels,
-    menu: s.menu.length,
-    orders: s.orders?.completed ?? 0,
-    big: s.orders?.bigCompleted ?? 0,
-    hall,
-  });
+/** Чек-лист заявки на следующий уровень. */
+export function levelChecks(s: CafeState, at = s.updatedAt): LevelCheck[] {
+  const lvl = cafeLevel(s);
+  if (lvl >= LEVEL_MAX) return [{ key: 'max', ok: false }];
+  const next = LEVELS[lvl];
+  const r = rating(s) ?? 0;
+  const exam = examDrinks(lvl);
+  const notInMenu = exam.filter((d) => !s.menu.includes(d) || !s.featured.includes(d));
+  const extra = examExtra(lvl);
+  const noStock = exam.filter((d) => !canMake(s.stock, d));
+  const altOk = extra === 'none' || ALT_MILKS.some(([m]) => availableMilks(s).includes(m) && exam.some((d) => DRINKS[d].recipe.dairy && canMake(s.stock, d, m)));
+  const out: LevelCheck[] = [
+    { key: 'money', ok: availableMoney(s) >= next.cost * (1 + LEVEL_FEE), have: availableMoney(s), need: Math.round(next.cost * (1 + LEVEL_FEE)) },
+    { key: 'rating', ok: r >= next.rating - 1e-9, have: Math.round(r * 10) / 10, need: next.rating },
+    { key: 'exam', ok: notInMenu.length === 0, missing: notInMenu },
+    { key: 'stock', ok: noStock.length === 0 && altOk, missing: altOk ? noStock : [...noStock, 'altMilk'] },
+    { key: 'barista', ok: humans(s).some((p) => p.role === 'barista') },
+  ];
+  if (s.levelUp?.pending) out.push({ key: 'pending', ok: false });
+  if (s.levelUp?.failAt && at - s.levelUp.failAt < CONFIG.inspectorRetryMs) out.push({ key: 'retry', ok: false, have: Math.ceil((CONFIG.inspectorRetryMs - (at - s.levelUp.failAt)) / 3_600_000) });
+  return out;
 }
 
 export type { Order };

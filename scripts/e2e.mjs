@@ -114,6 +114,17 @@ await closeSheet(b);
 check((await roleOf(b)).includes('Управляющий'), 'B joined as manager');
 check((await b.getByRole('button', { name: /Встать за стойку/ }).count()) === 0, 'manager has no shift button');
 
+// --- Кофейня 1-го уровня вмещает двоих: для третьего поднимаем уровень (правка локального сохранения)
+await a.evaluate(() => {
+  const k = Object.keys(localStorage).find((x) => x.startsWith('cft:cafe:'));
+  const s = JSON.parse(localStorage.getItem(k));
+  s.level = 3;
+  localStorage.setItem(k, JSON.stringify(s));
+});
+await a.reload();
+await a.waitForSelector('.hud');
+await closeSheet(a);
+
 // --- C подаёт заявку баристой: нужны оба одобрения
 const c = await open('vika', inviteQ);
 await applyTo(c, 'Бариста');

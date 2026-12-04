@@ -107,7 +107,7 @@ export const CONFIG = {
   // Меню дня: сколько напитков бариста готовит на смене (из открытых управляющим)
   menuSlots: 6,
   maxStaff: 5,
-  roleMax: { barista: 4, manager: 2 } as Record<Role, number>,
+  roleMax: { barista: 5, manager: 2 } as Record<Role, number>,
   applicationExpiresMs: 48 * 3600_000,
   maxPendingApplications: 3,
   officeHoldMs: 3 * 60_000,

@@ -34,7 +34,7 @@ import {
   type DessertId,
   type StockId,
 } from '../core/content';
-import { slotLevel, slotEffects, audiences, shiftDuration, vitrineDesserts, canMake, capacity, catInCafe, counterHolder, freeRoles, getPlayer, guestsPerShift, humans, level, officeHolder, packPrice, rating, roleCount, todayMenu, vitalsNow, roomOrder, roomCost, type ShiftSummary } from '../core/engine';
+import { availableMoney, cafeLevel, teamMax, slotLevel, slotEffects, audiences, shiftDuration, vitrineDesserts, canMake, capacity, catInCafe, counterHolder, freeRoles, getPlayer, guestsPerShift, humans, level, officeHolder, packPrice, rating, roleCount, todayMenu, vitalsNow, roomOrder, roomCost, type ShiftSummary } from '../core/engine';
 import { fillBasket, lowStock, shiftsLeft, stockByUrgency } from './stock';
 import type { CafeState, HomeRoom, Player } from '../core/types';
 import { fmtDuration, fmtNum, L, t } from '../i18n';
@@ -51,7 +51,8 @@ import { BrandCard, ShopSheet } from './social';
 import { HallTab } from './hall';
 import { CafeArt, Coin, GuestHead, Img, StockIcon, UiIcon, WalletIcon } from './icons';
 import { describeLog, playerName, roleName, roomTitle, timeAgo, useGame } from './game';
-import { ActiveOrderCard, InspectorBanner, OrdersBoard, StarRow, StarsCard } from './orders';
+import { ActiveOrderCard, InspectorBanner, LevelCard, OrdersBoard, StarRow } from './orders';
+import { drinkLevel } from '../core/orders';
 
 // ---------- общие куски ----------
 
@@ -228,7 +229,7 @@ function TeamCard({ manage }: { manage?: boolean }) {
   return (
     <div class="card team-card">
       <div class="card-title">
-        👥 {t('teamTitle')} <span class="muted small">· {t('teamCount', { n: hs.length, max: CONFIG.maxStaff })}</span>
+        👥 {t('teamTitle')} <span class="muted small">· {t('teamCount', { n: hs.length, max: teamMax(state) })}</span>
       </div>
       {people.map((p) => {
         const status = staffStatus(state, p.id, now);
@@ -475,7 +476,7 @@ export function CafeInfoTab({ onAssemble }: { onAssemble?: (id: string) => void 
     return (
       <div class="tab">
         {seg}
-        <StarsCard />
+        <LevelCard />
       </div>
     );
   if (view === 'hall')
@@ -583,12 +584,12 @@ export function ShiftResult({ summary, total, onClose, onAgain, canAgain }: { su
         <div class={`card inspection-last ${summary.inspection.pass ? 'pass' : 'fail'}`}>
           {summary.inspection.pass ? (
             <>
-              <b>🎉 {t('inspectionPassed', { n: summary.inspection.stars })}</b>
-              <StarRow n={summary.inspection.stars} size={26} />
+              <b>🎉 {t('levelPassed', { n: summary.inspection.level })}</b>
+              <StarRow n={summary.inspection.level} size={26} />
             </>
           ) : (
             <>
-              <b>🕵 {t('inspectionFailed')}</b>
+              <b>🕵 {t('levelFailed')}</b>
               <div class="small">{summary.inspection.reasons.map((r) => t(`inspFail_${r}`)).join(' · ')}</div>
             </>
           )}
@@ -939,9 +940,13 @@ function MenuSeg() {
                 </button>
               ) : (
                 <div class="buy">
-                  <button class="btn small" disabled={state.money < d.unlockCost} onClick={() => send({ type: 'unlockDrink', id })}>
-                    {t('unlock')} · {d.unlockCost} 🪙
-                  </button>
+                  {drinkLevel(id) > cafeLevel(state) ? (
+                    <span class="tag off">🔒 {t('opensAtLevel', { n: drinkLevel(id) })}</span>
+                  ) : (
+                    <button class="btn small" disabled={availableMoney(state) < d.unlockCost} onClick={() => send({ type: 'unlockDrink', id })}>
+                      {t('unlock')} · {d.unlockCost} 🪙
+                    </button>
+                  )}
                 </div>
               )}
             </div>

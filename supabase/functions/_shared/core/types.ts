@@ -181,9 +181,9 @@ export type LogKind =
   | 'order_batch'
   | 'order_done'
   | 'order_expired'
-  | 'inspector_invited'
-  | 'star_gained'
-  | 'inspection_failed';
+  | 'level_requested'
+  | 'level_up'
+  | 'level_failed';
 
 export interface LogEntry {
   id: number;
@@ -235,8 +235,12 @@ export interface CafeState {
   rep: number;
   /** Кто сейчас собирает заказ (стойка занята). */
   assembly: null | { by: PlayerId; until: number };
-  /** Звёзды заведения и ожидаемый инспектор. */
-  stars: { n: number; pending?: { at: number; by: PlayerId }; failAt?: number; last?: { at: number; pass: boolean; reasons: string[] } };
+  /** Уровень кофейни 1–5 (показывается звёздами). */
+  level: number;
+  /** Заявка на следующий уровень: замороженные деньги, инспектор в ближайшую смену. */
+  levelUp: { pending?: { at: number; by: PlayerId; target: number; frozen: number; fee: number }; failAt?: number; last?: { at: number; pass: boolean; reasons: string[]; level: number } };
+  /** Устарело: звёзды заведения до перехода на уровни (только для переноса). */
+  stars?: { n: number };
   /** Посуда: купленные наборы «vessel-design» и какой набор стоит на стойке. */
   cups: { owned: string[]; active: Record<Vessel, CupDesign> };
   /** Старое поле одной комнаты — переезжает в home.rooms.hall при миграции. */
@@ -294,7 +298,7 @@ export type Command =
   | { type: 'startAssembly' }
   | { type: 'endAssembly' }
   | { type: 'shipBatch'; id: string; items: { line: number; n: number }[]; wasted?: Partial<Record<StockId, number>> }
-  | { type: 'inviteInspector' }
+  | { type: 'requestLevelUp' }
   | { type: 'setCups'; vessel: Vessel; design: CupDesign }
   | { type: 'proposeSwap'; with?: PlayerId }
   | { type: 'acceptSwap' }
