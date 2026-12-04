@@ -3,6 +3,7 @@
 // что накопилось, пока он не заходил (зарплата со смен коллег).
 // Перед командой кофейни кошелёк и опыт героя «вливаются» в игрока, после — забираются обратно.
 import { apply, getPlayer, level, type ApplyResult } from './engine.ts';
+import { CONFIG } from './content.ts';
 import type { CafeState, Command, HomeRoom, PlayerId } from './types.ts';
 import { GameError } from './types.ts';
 import { invAdd, invTake, itemDef } from './items.ts';
@@ -24,6 +25,36 @@ export interface ItemStack {
   n: number;
 }
 
+/** Свой питомец героя: живёт в доме, переезжает с героем. Шкалы 0..100 на момент updatedAt. */
+export interface HeroPet {
+  kind: 'cat' | 'dog';
+  skin: number;
+  name: string;
+  hunger: number;
+  mood: number;
+  updatedAt: number;
+  pettedAt: number;
+  adoptedAt: number;
+}
+
+export const PET_SKINS = 4;
+
+/** Шкалы питомца на момент at (без записи). */
+export function petNow(pet: HeroPet, at: number): HeroPet {
+  const hours = Math.max(0, at - pet.updatedAt) / 3_600_000;
+  return { ...pet, hunger: Math.max(0, pet.hunger - hours * CONFIG.catHungerPerHour), mood: Math.max(0, pet.mood - hours * CONFIG.catMoodPerHour), updatedAt: at };
+}
+
+/** Бонус к уюту от героя: питомец (без ухода — грустит, бонус пропадает). */
+export function heroJoy(h: HeroState, at: number): number {
+  let joy = 0;
+  if (h.pet) {
+    const p = petNow(h.pet, at);
+    if (p.hunger > 30) joy += Math.round((p.mood / 100) * CONFIG.heroPetJoy);
+  }
+  return Math.min(CONFIG.heroJoyMax, joy);
+}
+
 export interface HeroState {
   v: 1;
   id: PlayerId;
@@ -41,7 +72,7 @@ export interface HeroState {
   /** Дом героя как комната: открыт ли, сколько вложено, обои. Без поля — ещё не переносили из кофейни. */
   room?: { open: boolean; fund: number; wallpaper?: string; wallpapers?: string[] };
   /** Питомец героя. */
-  pet: null | { kind: 'cat' | 'dog'; skin: number; name: string; fedAt: number; pettedAt: number; adoptedAt: number };
+  pet: null | HeroPet;
   /** Серия ежедневных входов и сундучки. */
   streak: { day: number; last: string; lostDay?: number; lostOn?: string };
   /** Кубок барист: когда можно следующий, лига, очки недели. */
@@ -78,7 +109,7 @@ export function migrateHero(h: HeroState): HeroState {
   if (!h.inv) h.inv = [];
   if (!h.equip) h.equip = {};
   if (!h.home) h.home = {};
-  if (h.pet === undefined) h.pet = null;
+  if (h.pet === undefined || (h.pet && h.pet.hunger === undefined)) h.pet = null;
   if (!h.streak) h.streak = { day: 0, last: '' };
   if (!h.cup) h.cup = { nextAt: 0, league: 0, week: '', best: [] };
   if (!h.cafes) h.cafes = [];
@@ -102,9 +133,10 @@ export function noteCafe(h: HeroState, s: CafeState | null, at: number) {
 }
 
 /** Влить героя в игрока кофейни: кошелёк = герой + накопленное в кофейне, опыт — больший из двух. */
-export function injectHero(s: CafeState, h: HeroState) {
+export function injectHero(s: CafeState, h: HeroState, at = Date.now()) {
   const p = getPlayer(s, h.id);
   if (!p) return;
+  p.heroJoy = heroJoy(h, at);
   p.wallet = Math.max(0, (p.wallet ?? 0) + h.wallet);
   p.baristaXp = Math.max(p.baristaXp ?? 0, h.xp.barista);
   p.managerXp = Math.max(p.managerXp ?? 0, h.xp.manager);
@@ -182,7 +214,7 @@ export function applyWithHero(s: CafeState, h: HeroState, cmd0: Command, at: num
     cmd = { type: 'receiveItem', id: it.id };
   }
   const pending = getPlayer(before, hero.id)?.wallet ?? 0;
-  injectHero(before, hero);
+  injectHero(before, hero, at);
   const homeIn = injectHome(before, hero);
   const res = apply(before, { actor: hero.id, at, cmd });
   if (getPlayer(res.state, hero.id)) {
@@ -190,6 +222,8 @@ export function applyWithHero(s: CafeState, h: HeroState, cmd0: Command, at: num
     // Только что вступил: комната кофейни пустая — пишем в неё дом героя; дом ещё не переносили — берём из кофейни
     if (!homeIn && hero.room) injectHome(res.state, hero);
     else sweepHome(res.state, hero);
+    const me = getPlayer(res.state, hero.id);
+    if (me) me.heroJoy = heroJoy(hero, at);
   }
   else {
     // Игрок ушёл из кофейни этой командой: накопленная там зарплата остаётся с героем

@@ -385,25 +385,17 @@ describe('напарник: NPC, замена, выход', () => {
 });
 
 describe('ворота, квартира, кот', () => {
-  it('зал открыт сразу, кухня и личные комнаты — общими взносами', () => {
+  it('комната отдыха (зал и кухня) открыта сразу, личные комнаты — взносами', () => {
     let s = join(fresh('barista'));
     const t = T0;
     expect(s.home.rooms.hall.open).toBe(true);
-    expect(s.home.rooms.kitchen.open).toBe(false);
+    expect(s.home.rooms.kitchen.open).toBe(true);
     expect(s.home.rooms['bed:a'].open).toBe(false);
     s = run(s, 'b', { type: 'adoptCat', name: 'Барсик' }, t).state;
     s = run(s, 'a', { type: 'feedCat' }, t).state;
     s = run(s, 'b', { type: 'buyDecor', id: 'plant-0' }, t).state;
     expect(s.home.rooms.hall.placed.plant).toBe('plant-0');
     expect(getPlayer(s, 'b')!.wallet).toBe(CONFIG.walletStart - DECOR_BY_ID['plant-0'].cost);
-    // взносы на кухню от двоих
-    getPlayer(s, 'a')!.wallet = 1000;
-    getPlayer(s, 'b')!.wallet = 1000;
-    s = run(s, 'a', { type: 'contributeRoom', room: 'kitchen', amount: 1000 }, t).state;
-    expect(s.home.rooms.kitchen.open).toBe(false);
-    s = run(s, 'b', { type: 'contributeRoom', room: 'kitchen', amount: 1000 }, t).state;
-    expect(s.home.rooms.kitchen.open).toBe(true);
-    expect(getPlayer(s, 'b')!.wallet).toBe(1000 - (CONFIG.kitchenCost - 1000)); // лишнее не списали
     // личную комнату может обставлять только хозяин
     s = run(s, 'a', { type: 'debugUnlockRoom' }, t).state;
     getPlayer(s, 'a')!.wallet = 1000;
@@ -617,7 +609,7 @@ describe('вывеска и самоцветы', () => {
 describe('отладка', () => {
   it('открывает кухню и личные комнаты без взносов', () => {
     const s = fresh();
-    expect(s.home.rooms.kitchen.open).toBe(false);
+    expect(s.home.rooms['bed:a'].open).toBe(false);
     const r = run(s, 'a', { type: 'debugUnlockRoom' }, T0);
     expect(r.state.home.rooms.kitchen.open).toBe(true);
     expect(r.state.home.rooms['bed:a'].open).toBe(true);
@@ -1014,5 +1006,31 @@ describe('предметы и инвентари', () => {
     s = run(s, 'a', { type: 'sellItem', id: 'plant-1' }, T0).state;
     expect(s.money).toBe(m + Math.floor(200 * 0.5));
     expect(s.home.rooms.hall.owned).not.toContain('plant-1');
+  });
+});
+
+describe('помещения и питомцы', () => {
+  it('комната отдыха открыта сразу; питомец кофейни может быть собакой', () => {
+    let s = join(fresh('manager'));
+    expect(s.home.rooms.kitchen.open).toBe(true);
+    s = run(s, 'a', { type: 'adoptCat', name: 'Бим', kind: 'dog' }, T0).state;
+    expect(s.cat?.kind).toBe('dog');
+  });
+
+  it('свой питомец героя даёт бонус к уюту, без ухода бонус пропадает', async () => {
+    const { applyWithHero, newHero, heroJoy } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    const { homeEffects } = await import('./engine');
+    let s = join(fresh('manager'), 'b', T0, 'barista');
+    let h = newHero('b', 'B', T0);
+    h.wallet = 1000;
+    const base = homeEffects(s, 'b').joyCap;
+    h = applyHero(h, { type: 'adoptPet', kind: 'dog', skin: 2, name: 'Рекс' }, T0).hero;
+    expect(h.wallet).toBe(500);
+    expect(heroJoy(h, T0)).toBeGreaterThan(0);
+    s = applyWithHero(s, h, { type: 'seen' }, T0).res.state;
+    expect(homeEffects(s, 'b').joyCap).toBeGreaterThan(base);
+    expect(heroJoy(h, T0 + 3 * 24 * H)).toBe(0); // три дня без корма
+    expect(() => applyHero(h, { type: 'petPet' }, T0 + 1000)).not.toThrow();
   });
 });

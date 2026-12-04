@@ -32,6 +32,8 @@ export interface Player {
   lastSeenAt: number;
   days: string[]; // дни (YYYY-MM-DD), когда игрок что-то делал — для ворот и рейтинга
   lastPetAt: number;
+  /** Бонус к уюту от героя (свой питомец и т. п.), пункты потолка счастья. */
+  heroJoy?: number;
 }
 
 export interface ShiftGuest {
@@ -255,6 +257,8 @@ export interface CafeState {
   home: { rooms: Record<string, HomeRoom> };
   cat: null | {
     name: string;
+    /** Питомец кофейни: кот или собака. */
+    kind?: 'cat' | 'dog';
     hunger: number; // 100 — сыт
     mood: number; // 100 — счастлив
     updatedAt: number;
@@ -319,7 +323,7 @@ export type Command =
   | { type: 'transferToBudget'; amount: number }
   | { type: 'buyCatFood' }
   | { type: 'sendGift'; to: PlayerId; kind: 'postcard' | 'gift'; text?: string }
-  | { type: 'adoptCat'; name: string }
+  | { type: 'adoptCat'; name: string; kind?: 'cat' | 'dog' }
   | { type: 'feedCat' }
   | { type: 'petCat' }
   | { type: 'postNote'; text: string; sticker?: string }

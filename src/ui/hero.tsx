@@ -1,7 +1,7 @@
 // Герой: вкладка с профилем, инвентарём, домом, питомцем, сундучком и Кубком.
 // Работает и без кофейни — поэтому компоненты получают героя через пропсы, а не из состояния кофейни.
 import { useEffect, useState } from 'preact/hooks';
-import { heroLevel, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
+import { PET_SKINS, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
 import type { CafeState } from '../core/types';
 import { fmtNum, L, t } from '../i18n';
 import { HERO_INV_CAP, ITEM_KINDS, allItems, itemDef, sellPrice, type ItemKind } from '../core/items';
@@ -12,6 +12,8 @@ import { GameCtx, useGame } from './game';
 import { useContext } from 'preact/hooks';
 import type { Backend } from '../net/backend';
 import { WalletIcon } from './icons';
+import { PetPortrait } from './art';
+import { CONFIG } from '../core/content';
 
 /** Вид кофейни для отрисовки: кошелёк игрока = герой + накопленное в кофейне, опыт — из героя. */
 export function withHeroView(s: CafeState, hero: HeroState | null, meId: string): CafeState {
@@ -377,3 +379,73 @@ export function CafeInventory() {
 function useOptionalGame() {
   return useContext(GameCtx);
 }
+
+/** Свой питомец героя. */
+function HeroPetCard({ hero, heroSend, now, wallet }: HeroProps) {
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<'cat' | 'dog'>('cat');
+  const [skin, setSkin] = useState(0);
+  if (!hero.pet)
+    return (
+      <div class="card">
+        <div class="card-title">🐾 {t('heroPet')}</div>
+        <div class="muted small">{t('heroPetNone')}</div>
+        <div class="row gap" style={{ margin: '8px 0' }}>
+          <button class={`chip ${kind === 'cat' ? 'on' : ''}`} onClick={() => setKind('cat')}>
+            🐈 {t('petCat')}
+          </button>
+          <button class={`chip ${kind === 'dog' ? 'on' : ''}`} onClick={() => setKind('dog')}>
+            🐕 {t('petDog')}
+          </button>
+          <span class="muted small">{t('petSkin')}:</span>
+          {Array.from({ length: PET_SKINS }, (_, i) => (
+            <button class={`skin-dot skin${i} ${skin === i ? 'on' : ''}`} onClick={() => setSkin(i)} aria-label={`${t('petSkin')} ${i + 1}`} />
+          ))}
+        </div>
+        <div class="row">
+          <input class="input grow" value={name} maxLength={20} placeholder={t('catNamePlaceholder')} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+          <button class="btn primary" disabled={!name.trim() || wallet < CONFIG.heroPetCost} onClick={() => heroSend({ type: 'adoptPet', kind, skin, name })}>
+            {t('heroPetAdopt', { n: CONFIG.heroPetCost })}
+          </button>
+        </div>
+      </div>
+    );
+  const p = petNow(hero.pet, now);
+  const joy = heroJoy(hero, now);
+  const petIn = hero.pet.pettedAt + CONFIG.catPetCooldownMs - now;
+  return (
+    <div class="card">
+      <div class="card-title">🐾 {t('heroPet')}</div>
+      <div class="cat-card">
+        <button class="cat-tap" disabled={petIn > 0} onClick={() => heroSend({ type: 'petPet' })} aria-label={t('pet')}>
+          <PetPortrait kind={p.kind} mood={p.mood} skin={p.skin} />
+        </button>
+        <div class="grow">
+          <b>{p.name}</b>
+          <div class="small">{p.hunger > 30 ? t('heroPetBonus', { n: joy }) : t('heroPetSad')}</div>
+          <div class="small muted">
+            {t('hunger')}: {Math.round(p.hunger)} · {t('mood')}: {Math.round(p.mood)}
+          </div>
+          <div class="row gap wrap">
+            <button class="btn small" disabled={wallet < CONFIG.heroPetFoodCost} onClick={() => heroSend({ type: 'feedPet' })}>
+              🐟 {t('heroPetFeed', { n: CONFIG.heroPetFoodCost })}
+            </button>
+            <button class="btn small" disabled={petIn > 0} onClick={() => heroSend({ type: 'petPet' })}>
+              ✋ {t('pet')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+HERO_SECTIONS.push(HeroPetCard);
+
+HERO_CARD_SECTIONS.push(({ card }) =>
+  card.pet ? (
+    <div class="small">
+      🐾 {card.pet.kind === 'dog' ? t('petDog') : t('petCat')} {card.pet.name}
+    </div>
+  ) : null,
+);

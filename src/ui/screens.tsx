@@ -41,7 +41,7 @@ import { fmtDuration, fmtNum, L, t } from '../i18n';
 import { inviteLink } from '../net/backend';
 import { track } from '../platform/analytics';
 import { tg } from '../platform/telegram';
-import { CatPortrait, DecorIcon, RoomScene } from './art';
+import { PetPortrait, DecorIcon, RoomScene } from './art';
 import { WallSwatch } from './wall';
 import { CupView } from './cup';
 import { RecipeIcons } from './recipe';
@@ -1294,18 +1294,27 @@ function RoomPage({ roomKey }: { roomKey: string }) {
 function CatCard() {
   const { state, me, now, send } = useGame();
   const [catName, setCatName] = useState('');
+  const [kind, setKind] = useState<'cat' | 'dog'>('cat');
   const p = getPlayer(state, me.id)!;
   const petReadyIn = p.lastPetAt + CONFIG.catPetCooldownMs - now;
   const [hearts, setHearts] = useState(false);
   return (
     <div class="card">
-      <div class="card-title">🐈 {t('catTitle')}</div>
+      <div class="card-title">{state.cat?.kind === 'dog' ? '🐕' : '🐈'} {t('catTitle')}</div>
       {!state.cat ? (
         <div>
           <p>{t('catFound')}</p>
+          <div class="row gap" style={{ marginBottom: '8px' }}>
+            <button class={`chip ${kind === 'cat' ? 'on' : ''}`} onClick={() => setKind('cat')}>
+              🐈 {t('petCat')}
+            </button>
+            <button class={`chip ${kind === 'dog' ? 'on' : ''}`} onClick={() => setKind('dog')}>
+              🐕 {t('petDog')}
+            </button>
+          </div>
           <div class="row">
             <input class="input grow" value={catName} maxLength={20} placeholder={t('catNamePlaceholder')} onInput={(e) => setCatName((e.target as HTMLInputElement).value)} />
-            <button class="btn primary" disabled={!catName.trim()} onClick={() => send({ type: 'adoptCat', name: catName })}>
+            <button class="btn primary" disabled={!catName.trim()} onClick={() => send({ type: 'adoptCat', name: catName, kind })}>
               {t('catAdopt')}
             </button>
           </div>
@@ -1324,7 +1333,7 @@ function CatCard() {
               }
             }}
           >
-            <CatPortrait mood={state.cat.mood} />
+            <PetPortrait kind={state.cat.kind} mood={state.cat.mood} />
             {hearts && (
               <span class="cat-hearts" aria-hidden="true">
                 <i>💗</i>

@@ -1,7 +1,7 @@
 // Команды героя, которые не требуют кофейни: покупки, инвентарь, дом, питомец, сундучки, Кубок.
-import { heroLevel, migrateHero, type HeroCommand, type HeroResult, type HeroState } from './hero.ts';
+import { PET_SKINS, heroLevel, migrateHero, petNow, type HeroCommand, type HeroResult, type HeroState } from './hero.ts';
 import { HERO_INV_CAP, invAdd, invTake, itemDef, sellPrice } from './items.ts';
-import { ROOM_SLOTS } from './content.ts';
+import { CONFIG, ROOM_SLOTS } from './content.ts';
 import { GameError } from './types.ts';
 
 /** Что герой может купить сам: вещи для дома и для подарка кофейне (зал, комната отдыха). */
@@ -58,6 +58,35 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
       if (!d.place.includes('home') || d.slot !== cmd.slot || !HOME_SLOTS.includes(cmd.slot)) throw new GameError('bad_slot');
       for (const [k, v] of Object.entries(h.home)) if (v === it.uid) delete h.home[k];
       h.home[cmd.slot] = it.uid; // прежний предмет слота возвращается в инвентарь сам
+      break;
+    }
+    case 'adoptPet': {
+      if (h.pet) throw new GameError('owned');
+      const name = String(cmd.name ?? '').trim().slice(0, 20);
+      if (!name) throw new GameError('bad_name');
+      requireWallet(h, CONFIG.heroPetCost);
+      h.wallet -= CONFIG.heroPetCost;
+      const skin = Math.max(0, Math.min(PET_SKINS - 1, Math.floor(Number(cmd.skin) || 0)));
+      h.pet = { kind: cmd.kind === 'dog' ? 'dog' : 'cat', skin, name, hunger: 80, mood: 80, updatedAt: at, pettedAt: 0, adoptedAt: at };
+      break;
+    }
+    case 'feedPet': {
+      if (!h.pet) throw new GameError('no_pet');
+      requireWallet(h, CONFIG.heroPetFoodCost);
+      h.wallet -= CONFIG.heroPetFoodCost;
+      const p = petNow(h.pet, at);
+      p.hunger = Math.min(100, p.hunger + 50);
+      p.mood = Math.min(100, p.mood + 5);
+      h.pet = p;
+      break;
+    }
+    case 'petPet': {
+      if (!h.pet) throw new GameError('no_pet');
+      if (at - h.pet.pettedAt < CONFIG.catPetCooldownMs) throw new GameError('cooldown', { at: h.pet.pettedAt + CONFIG.catPetCooldownMs });
+      const p = petNow(h.pet, at);
+      p.mood = Math.min(100, p.mood + 20);
+      p.pettedAt = at;
+      h.pet = p;
       break;
     }
     case 'heroUnplace':

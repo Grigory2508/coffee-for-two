@@ -29,6 +29,12 @@ export type RoomKind = 'hall' | 'kitchen' | 'bedroom';
 export type RegularId = 'mark' | 'vera' | 'tolik';
 
 export const CONFIG = {
+  /** Потолок бонуса уюта от героя (питомец, снаряжение). */
+  heroJoyMax: 12,
+  /** Питомец героя: корм за личные деньги, голод и настроение в час, ласка раз в час. */
+  heroPetFoodCost: 30,
+  heroPetCost: 500,
+  heroPetJoy: 8,
   // премиум-валюта
   gemsStart: 20,
   brandCost: 60,
@@ -277,8 +283,8 @@ export const ROOM_SLOTS: Record<RoomKind, DecorSlot[]> = {
 };
 
 export const ROOMS: Record<RoomKind, { name: L10n; icon: string }> = {
-  hall: { name: { ru: 'Гостиная', en: 'Living room' }, icon: '🛋️' },
-  kitchen: { name: { ru: 'Кухня', en: 'Kitchen' }, icon: '🍳' },
+  hall: { name: { ru: 'Комната отдыха', en: 'Break room' }, icon: '🛋️' },
+  kitchen: { name: { ru: 'Кухонный угол', en: 'Kitchenette' }, icon: '🍳' },
   bedroom: { name: { ru: 'Комната', en: 'Room' }, icon: '🛏️' },
 };
 

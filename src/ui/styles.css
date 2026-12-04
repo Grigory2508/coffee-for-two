@@ -3225,3 +3225,10 @@ img.cat-portrait { width: 96px; height: auto; }
 .tab-btn { min-width: 0; }
 .tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 html, body { overflow-x: clip; }
+.pet-emoji { display: grid; place-items: center; width: 84px; height: 84px; font-size: 56px; border-radius: 50%; background: #fff3dc; }
+.pet-emoji.skin1 { filter: sepia(.6) saturate(1.4); }
+.pet-emoji.skin2 { filter: grayscale(1) brightness(.9); }
+.pet-emoji.skin3 { filter: hue-rotate(-25deg) saturate(1.6); }
+.skin-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--outline); padding: 0; }
+.skin-dot.skin0 { background: #e8a25a; } .skin-dot.skin1 { background: #b07a4a; } .skin-dot.skin2 { background: #8a8a8a; } .skin-dot.skin3 { background: #f2e2c4; }
+.skin-dot.on { box-shadow: 0 0 0 3px #f0b429; }

@@ -195,7 +195,9 @@ export function homeEffects(s: CafeState, playerId: PlayerId) {
     joy += WALLPAPER_BY_ID[r.wallpaper ?? '']?.joy ?? 0;
   }
   const catJoy = s.cat ? Math.round((s.cat.mood / 100) * 8) : 0;
-  const totalJoy = joy + catJoy;
+  // Бонус героя (свой питомец, позже снаряжение) — кладётся в игрока при каждом его действии
+  const heroJoy = Math.max(0, Math.min(CONFIG.heroJoyMax, getPlayer(s, playerId)?.heroJoy ?? 0));
+  const totalJoy = joy + catJoy + heroJoy;
   return {
     rest,
     joy: totalJoy,
@@ -291,7 +293,9 @@ export function ensureHome(s: CafeState) {
   if (!rooms.hall) {
     rooms.hall = { kind: 'hall', open: true, fund: 0, owned: s.room?.owned ?? [], placed: s.room?.placed ?? {} };
   }
-  if (!rooms.kitchen) rooms.kitchen = { kind: 'kitchen', open: false, fund: 0, owned: [], placed: {} };
+  if (!rooms.kitchen) rooms.kitchen = { kind: 'kitchen', open: true, fund: 0, owned: [], placed: {} };
+  // Комната отдыха: гостиная и кухня — одно общее помещение, открыто с первого уровня
+  rooms.kitchen.open = true;
   for (const h of humans(s)) {
     const key = `bed:${h.id}`;
     if (!rooms[key]) rooms[key] = { kind: 'bedroom', owner: h.id, open: false, fund: 0, owned: [], placed: {} };
@@ -309,7 +313,8 @@ export function roomOrder(s: CafeState, meId: PlayerId): string[] {
   const beds = keys.filter((k) => k.startsWith('bed:'));
   const mine = beds.filter((k) => k === `bed:${meId}`);
   const others = beds.filter((k) => k !== `bed:${meId}`);
-  return ['hall', 'kitchen', ...mine, ...others].filter((k) => keys.includes(k));
+  void others; // чужие дома видны в карточке героя
+  return ['hall', 'kitchen', ...mine].filter((k) => keys.includes(k));
 }
 
 /** Где лежит вещь кофейни (зал, общие комнаты, посуда) и стоит ли она в слоте. */
@@ -1878,7 +1883,7 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
       const name = cmd.name.trim().slice(0, 20);
       if (!name) throw new GameError('bad_name');
       syncAll(s, at);
-      s.cat = { name, hunger: 80, mood: 80, updatedAt: at };
+      s.cat = { name, kind: cmd.kind === 'dog' ? 'dog' : 'cat', hunger: 80, mood: 80, updatedAt: at };
       s.stock.catFood += 5; // стартовый пакет корма
       markDay(p, at);
       addLog(s, at, actor, 'cat_adopted', { name });

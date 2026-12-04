@@ -31,6 +31,25 @@ export function CatShape({ mood }: { mood: number }) {
 export const catSprite = (mood: number) => (mood > 66 ? 'cat-happy' : mood > 33 ? 'cat-calm' : 'cat-sad');
 export const hasCatArt = () => !!ART_RATIO['cat-happy'];
 
+/** Питомец: кот (арт или вектор) или собака (пока эмодзи — арт ещё не нарисован). */
+export function PetPortrait({ kind, mood, skin = 0 }: { kind?: 'cat' | 'dog'; mood: number; skin?: number }) {
+  if (kind === 'dog') {
+    const face = mood > 70 ? '🐶' : mood > 35 ? '🐕' : '🐕‍🦺';
+    return (
+      <span class={`pet-emoji skin${skin}`} aria-hidden="true">
+        {face}
+      </span>
+    );
+  }
+  if (skin > 0 && !hasCatArt())
+    return (
+      <span class={`pet-emoji skin${skin}`} aria-hidden="true">
+        🐈
+      </span>
+    );
+  return <CatPortrait mood={mood} />;
+}
+
 export function CatPortrait({ mood }: { mood: number }) {
   if (hasCatArt()) return <img class="cat-portrait" src={art(catSprite(mood))} alt="" draggable={false} />;
   return (
