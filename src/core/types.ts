@@ -296,7 +296,7 @@ export type Command =
   | { type: 'setHallFloor'; id: string }
   | { type: 'grantGems'; player: PlayerId; amount: number; ref: string }
   | { type: 'startShift' }
-  | { type: 'finishShift'; results: GuestResult[]; cleanliness?: number }
+  | { type: 'finishShift'; results: GuestResult[]; cleanliness?: number; log?: import('./shiftlog.ts').ShiftEvent[] }
   | { type: 'abandonShift' }
   | { type: 'supplyRun'; items: Partial<Record<StockId, number>> }
   | { type: 'launchMarketing'; id: MarketingId }

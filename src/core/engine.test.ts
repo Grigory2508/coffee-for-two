@@ -1116,3 +1116,45 @@ describe('сундучки и расходники', () => {
     expect(r.hero.buff).toBeUndefined();
   });
 });
+
+describe('журнал смены', () => {
+  it('честный журнал сходится, слишком быстрые подачи — нет', async () => {
+    const { verifyShiftLog, minCupMs, FIRST_GUEST_MS, NEXT_GUEST_GAP_MS } = await import('./shiftlog');
+    const { expectedCup } = await import('./assembly');
+    const { slotEffects } = await import('./engine');
+    let s = join(fresh('manager'), 'b', T0, 'barista');
+    s.stock = Object.fromEntries(Object.keys(s.stock).map((k) => [k, 200])) as CafeState['stock'];
+    const r = run(s, 'b', { type: 'startShift' }, T0);
+    const plan = r.shiftPlan!;
+    const fx = slotEffects(r.state);
+    const order = plan.guests.map((g, i) => ({ i, at: g.arriveMs })).sort((a, b) => a.at - b.at).map((x) => x.i);
+    type Ev = import('./shiftlog').ShiftEvent;
+    // играем по одному: пришёл → собрали → подали
+    const honest: Ev[] = [];
+    let t = FIRST_GUEST_MS;
+    for (const i of order) {
+      const g = plan.guests[i];
+      honest.push({ k: 'arrive', i, t });
+      const cup = expectedCup(g);
+      let tt = t;
+      for (let u = 0; u < (g.count ?? 1); u++) {
+        tt += minCupMs(cup, fx) + 300;
+        honest.push({ k: 'serve', i, t: tt, cup, tray: u === (g.count ?? 1) - 1 ? g.dessert ?? null : null });
+      }
+      t = Math.max(tt, t + NEXT_GUEST_GAP_MS) + 50;
+    }
+    const ok = verifyShiftLog(plan, honest, fx);
+    expect(ok.reasons).toEqual([]);
+    expect(ok.results.every((x) => x.outcome === 'served')).toBe(true);
+    // мгновенные подачи
+    const fast = honest.map((e, k) => ({ ...e, t: k * 10 }) as Ev);
+    expect(verifyShiftLog(plan, fast, fx).ok).toBe(false);
+    // финиш с журналом: неверный журнал не идёт в рейтинг, но деньги кофейне засчитаны
+    const fin = run(r.state, 'b', { type: 'finishShift', results: [], cleanliness: 1, log: fast }, T0 + 60_000);
+    expect(fin.summary!.verified).toBe(false);
+    expect(fin.state.week.points).toBe(r.state.week.points);
+    const good = run(r.state, 'b', { type: 'finishShift', results: [], cleanliness: 1, log: honest }, T0 + 60_000);
+    expect(good.summary!.verified).toBe(true);
+    expect(good.state.week.points).toBeGreaterThan(r.state.week.points);
+  });
+});

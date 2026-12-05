@@ -19,6 +19,7 @@ import { digestFor, getPlayer, vitalsNow } from '../core/engine';
 import { lowStock } from './stock';
 import { Shift } from './Shift';
 import { HeroPanel, withHeroView } from './hero';
+import type { ShiftEvent } from '../core/shiftlog';
 import { streakStatus } from '../core/chests';
 import type { HeroCommand, HeroState } from '../core/hero';
 import { orderPlan } from './orders';
@@ -246,10 +247,11 @@ export function App() {
     return true;
   }
 
-  async function finishShift(results: GuestResult[], cleanliness: number) {
+  async function finishShift(results: GuestResult[], cleanliness: number, log?: ShiftEvent[]) {
     const plan = shift;
-    const r = await send({ type: 'finishShift', results, cleanliness });
+    const r = await send({ type: 'finishShift', results, cleanliness, log });
     setShift(null);
+    if (r?.summary) document.body.dataset.shiftVerified = String(r.summary.verified);
     if (r?.summary && plan) {
       track('shift_finished', { ...r.summary, beats: r.summary.beats.length });
       setResult({ summary: r.summary, total: plan.guests.length });

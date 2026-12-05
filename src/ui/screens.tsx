@@ -577,6 +577,7 @@ export function ShiftResult({ summary, total, onClose, onAgain, canAgain }: { su
   return (
     <div class="tab result">
       <h2>{t('shiftDone')}</h2>
+      {summary.verified === false && <div class="card small muted unverified">{t('shiftUnverified')}</div>}
       <div class="result-stars" aria-label={`${shiftStars(summary, total)}/3`}>
         {[0, 1, 2].map((i) => (
           <span class={i < shiftStars(summary, total) ? 'on' : ''} style={{ animationDelay: `${i * 0.15}s` }}>

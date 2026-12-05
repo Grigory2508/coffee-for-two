@@ -29,6 +29,8 @@ export type RoomKind = 'hall' | 'kitchen' | 'bedroom';
 export type RegularId = 'mark' | 'vera' | 'tolik';
 
 export const CONFIG = {
+  /** Требовать журнал смены (старые клиенты без журнала не попадают в рейтинги). */
+  requireShiftLog: false,
   /** Потолок бонуса уюта от героя (питомец, снаряжение). */
   heroJoyMax: 12,
   /** Питомец героя: корм за личные деньги, голод и настроение в час, ласка раз в час. */

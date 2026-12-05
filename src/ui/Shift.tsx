@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { cupDiff, cupUsage, expectedCup, type Cup } from '../core/assembly';
+import { FIRST_GUEST_MS, NEXT_GUEST_AT, NEXT_GUEST_GAP_MS, type ShiftEvent } from '../core/shiftlog';
 import {
   BASES,
   BASE_ORDER,
@@ -67,7 +68,7 @@ export interface OrderMode {
   onExit: () => void;
 }
 
-export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (results: GuestResult[], cleanliness: number) => void; order?: OrderMode }) {
+export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (results: GuestResult[], cleanliness: number, log?: ShiftEvent[]) => void; order?: OrderMode }) {
   const { state } = useGame();
   const isOrder = !!om;
   activeCups = state.cups?.active ?? {};
@@ -82,6 +83,9 @@ export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (r
   // Кто и когда подошёл к стойке. Гости не уходят: терпение влияет только на оценку и чаевые
   const [arrivedAt, setArrivedAt] = useState<Map<number, number>>(() => new Map(saved?.arrivedAt ?? []));
   const lastArrived = useRef<number | null>(saved?.lastArrived ?? null);
+  // Журнал смены для перепроверки на сервере: приход гостей, подачи, извинения
+  const log = useRef<ShiftEvent[]>(saved?.log ?? []);
+  const note = (e: ShiftEvent) => log.current.push({ ...e, t: Math.round(e.t) } as ShiftEvent);
   const [selected, setSelected] = useState<number | null>(null);
   const [cup, setCup] = useState<Cup>({});
   const [timer, setTimer] = useState<Timer | null>(null);
@@ -105,7 +109,7 @@ export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (r
   useEffect(() => {
     if (isOrder) return;
     try {
-      localStorage.setItem(saveKey, JSON.stringify({ results: [...results], arrivedAt: [...arrivedAt], lastArrived: lastArrived.current, stock, streak, coins, made: [...made] }));
+      localStorage.setItem(saveKey, JSON.stringify({ results: [...results], arrivedAt: [...arrivedAt], lastArrived: lastArrived.current, stock, streak, coins, made: [...made], log: log.current }));
     } catch {
       /* без хранилища — как раньше, только в памяти */
     }
@@ -187,6 +191,7 @@ export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (r
       if (ready) {
         const arr = new Map(arrivedAt);
         arr.set(nextI, elapsed);
+        note({ k: 'arrive', i: nextI, t: elapsed });
         lastArrived.current = nextI;
         setArrivedAt(arr);
       }
@@ -208,7 +213,7 @@ export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (r
     if (next.size === plan.guests.length) {
       finished.current = true;
       clearShift(saveKey);
-      window.setTimeout(() => onDone([...next.values()], 1), 600);
+      window.setTimeout(() => onDone([...next.values()], 1, isOrder ? undefined : log.current), 600);
     }
   }, [elapsed]);
 
@@ -317,6 +322,7 @@ export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (r
     const i = selected;
     const next = new Map(results);
     next.set(i, { i, outcome: 'left', waitMs: Math.max(0, elapsed - (arrivedAt.get(i) ?? elapsed)) });
+    if (!isOrder) note({ k: 'sorry', i, t: elapsed });
     setResults(next);
     setSelected(null);
     setCup({});
@@ -334,6 +340,7 @@ export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (r
     const diff = cupDiff(cup, expectedCup(g));
     const dessertOk = (lastUnit ? g.dessert ?? null : null) === tray;
     const ok = diff.length === 0 && dessertOk;
+    if (!isOrder) note({ k: 'serve', i, t: elapsed, cup: { ...cup }, tray: lastUnit ? tray : null });
     // со склада уходит то, что реально собрано
     const ns = { ...stock };
     const used = cupUsage(cup) as Partial<Record<StockId, number>>;
@@ -440,7 +447,8 @@ export function Shift({ plan, onDone, order: om }: { plan: ShiftPlan; onDone: (r
     plan.guests.forEach((g, i) => {
       if (!next.has(i)) next.set(i, { i, outcome: 'left', waitMs: g.patienceMs });
     });
-    onDone([...next.values()], 1);
+    note({ k: 'end', t: elapsed });
+    onDone([...next.values()], 1, isOrder ? undefined : log.current);
   }
 
   const sel = selected !== null ? plan.guests[selected] : null;
@@ -947,7 +955,7 @@ function gs(n: number, cols: number, head = false) {
 
 const PAGE = 8;
 
-function loadShift(key: string): { results: [number, GuestResult][]; arrivedAt: [number, number][]; lastArrived: number | null; stock: Record<StockId, number>; streak: number; coins: number; made?: [number, number][] } | null {
+function loadShift(key: string): { log?: ShiftEvent[]; results: [number, GuestResult][]; arrivedAt: [number, number][]; lastArrived: number | null; stock: Record<StockId, number>; streak: number; coins: number; made?: [number, number][] } | null {
   try {
     // сохранения других смен больше не нужны
     for (const k of Object.keys(localStorage)) if (k.startsWith('cft:shift:') && k !== key) localStorage.removeItem(k);
@@ -971,10 +979,6 @@ function stepTitle(st: SeqStep): string {
   return L(STEP_NAMES[st]);
 }
 const TOUR_MAX_MS = 45_000;
-const FIRST_GUEST_MS = 800;
-const NEXT_GUEST_GAP_MS = 1500;
-/** Следующий гость — когда у предыдущего осталось 70 % терпения (прошло 30 %). */
-const NEXT_GUEST_AT = 0.3;
 const TOUR: { sel: string; text: string }[] = [
   { sel: '.cs-bubble', text: 'tour1' },
   { sel: '.recipe-strip', text: 'tour2' },

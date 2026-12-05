@@ -53,6 +53,7 @@ import {
 } from './content.ts';
 import { hashString, mulberry32, pick } from './rng.ts';
 import { itemDef, sellPrice } from './items.ts';
+import { verifyShiftLog } from './shiftlog.ts';
 import { ALT_MILK_LEVEL, LEVELS, LEVEL_FEE, LEVEL_MAX, ORDER_CLIENTS, drinkLevel, examDrinks, examExtra, genOffers, newOrders, orderSlots, type LevelCheck, type Order } from './orders.ts';
 import {
   GameError,
@@ -929,6 +930,8 @@ function inspectorGuest(s: CafeState, milks: MilkKind[], vit: Record<string, num
 }
 
 export interface ShiftSummary {
+  /** Журнал смены сошёлся с правилами (нет — смена не идёт в рейтинги). */
+  verified?: boolean;
   earned: number;
   tips: number;
   served: number;
@@ -1428,7 +1431,24 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
     case 'finishShift': {
       const plan = s.activeShifts[actor];
       if (!plan) throw new GameError('no_shift');
-      out.summary = resolveShift(s, actor, plan, cmd.results, cmd.cleanliness, at);
+      // Журнал смены: итог по гостям выводится из него, а не берётся у клиента
+      let results = cmd.results;
+      let verified: boolean | undefined;
+      if (Array.isArray(cmd.log)) {
+        const chk = verifyShiftLog(plan, cmd.log, slotEffects(s));
+        results = chk.results;
+        verified = chk.ok;
+      } else if (CONFIG.requireShiftLog) verified = false;
+      const pts = { week: s.week.points, today: s.today.points, stats: s.stats.points, me: structuredClone(p.points) };
+      out.summary = resolveShift(s, actor, plan, results, cmd.cleanliness, at);
+      if (verified === false) {
+        // Не сошлось с правилами — кофейне засчитываем, в соревнования (рейтинги) не идёт
+        s.week.points = pts.week;
+        s.today.points = pts.today;
+        s.stats.points = pts.stats;
+        p.points = pts.me;
+      }
+      if (verified !== undefined) out.summary.verified = verified;
       delete s.activeShifts[actor];
       markDay(p, at);
       break;
