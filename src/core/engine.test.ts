@@ -1158,3 +1158,57 @@ describe('журнал смены', () => {
     expect(good.state.week.points).toBeGreaterThan(r.state.week.points);
   });
 });
+
+describe('Кубок барист', () => {
+  it('одна попытка, место в группе с ботами, награда и таймер 24 ч', async () => {
+    const { newHero } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    const { cupPlan, CUP_FX, cupReward } = await import('./cup');
+    const { minCupMs, FIRST_GUEST_MS, NEXT_GUEST_GAP_MS } = await import('./shiftlog');
+    const { expectedCup } = await import('./assembly');
+    let h = newHero('b', 'B', T0);
+    const st = applyHero(h, { type: 'cupStart' }, T0);
+    h = st.hero;
+    const plan = cupPlan(st.cup!.seed, st.cup!.startedAt);
+    expect(plan.guests.length).toBe(7);
+    // повторный старт — та же попытка
+    expect(applyHero(h, { type: 'cupStart' }, T0 + 1000).cup!.seed).toBe(st.cup!.seed);
+    const order = plan.guests.map((g, i) => ({ i, at: g.arriveMs })).sort((a, b) => a.at - b.at).map((x) => x.i);
+    type Ev = import('./shiftlog').ShiftEvent;
+    const log: Ev[] = [];
+    let t = FIRST_GUEST_MS;
+    for (const i of order) {
+      log.push({ k: 'arrive', i, t });
+      const cup = expectedCup(plan.guests[i]);
+      const tt = t + minCupMs(cup, CUP_FX) + 200;
+      log.push({ k: 'serve', i, t: tt, cup, tray: null });
+      t = Math.max(tt, t + NEXT_GUEST_GAP_MS) + 50;
+    }
+    const fin = applyHero(h, { type: 'cupFinish', log }, T0 + 60_000);
+    expect(fin.cup!.ok).toBe(true);
+    expect(fin.cup!.served).toBe(7);
+    expect(fin.reward!.place).toBeLessThanOrEqual(3); // идеальная смена — в призах против бронзовых ботов
+    expect(fin.hero.wallet).toBe(cupReward(fin.reward!.place!, 0));
+    expect(() => applyHero(fin.hero, { type: 'cupStart' }, T0 + 3600_000)).toThrow('cup_cooldown');
+    expect(() => applyHero(fin.hero, { type: 'cupStart' }, T0 + 25 * 3600_000)).not.toThrow();
+    // награды по местам
+    expect(cupReward(1, 0)).toBe(600);
+    expect(cupReward(4, 0)).toBe(200);
+    expect(cupReward(10, 0)).toBe(120);
+    expect(cupReward(20, 0)).toBe(50);
+    expect(cupReward(1, 4)).toBe(1500);
+  });
+
+  it('лига меняется раз в неделю по среднему лучших 5', async () => {
+    const { newHero } = await import('./hero');
+    const { rollWeek } = await import('./heroRules');
+    const h = newHero('b', 'B', T0);
+    rollWeek(h, T0);
+    h.cup.best = [9000, 9000, 9000, 9000, 9000];
+    rollWeek(h, T0 + 8 * 24 * H);
+    expect(h.cup.league).toBe(1);
+    expect(h.cup.best).toEqual([]);
+    rollWeek(h, T0 + 15 * 24 * H); // неделя без попыток — вниз
+    expect(h.cup.league).toBe(0);
+  });
+});

@@ -6,6 +6,8 @@ import { apply, getPlayer, level, type ApplyResult } from './engine.ts';
 import { CONFIG } from './content.ts';
 import type { CafeState, Command, HomeRoom, PlayerId } from './types.ts';
 import { GameError } from './types.ts';
+import type { ShiftEvent } from './shiftlog.ts';
+import type { CupEntry } from './cup.ts';
 import { ENERGY_DRINK, PATIENCE_BUFF, TIPS_BUFF, capBonus, gearBonus, invAdd, invTake, itemDef, type HeroBonus } from './items.ts';
 
 export interface HeroCafe {
@@ -93,7 +95,7 @@ export interface HeroState {
   /** Серия ежедневных входов и сундучки. */
   streak: { day: number; last: string; lostDay?: number; lostOn?: string };
   /** Кубок барист: когда можно следующий, лига, очки недели. */
-  cup: { nextAt: number; league: number; week: string; best: number[]; groupSeq?: number };
+  cup: { nextAt: number; league: number; week: string; best: number[]; groupSeq?: number; active?: { group: string; seed: number; startedAt: number } };
   /** Активный бафф на ближайшую смену. */
   buff?: { id: string; until?: number };
   /** Самоцветы из сундучков: попадают игроку при следующем действии в кофейне. */
@@ -326,21 +328,29 @@ export type HeroCommand =
   | { type: 'adoptPet'; kind: 'cat' | 'dog'; skin: number; name: string }
   | { type: 'feedPet' }
   | { type: 'petPet' }
-  | { type: 'cupStart' }
-  | { type: 'cupFinish'; result: CupResult };
+  /** group и seed подставляет сервер (группа своей лиги); клиентские значения сервер отбрасывает. */
+  | { type: 'cupStart'; group?: string; seed?: number }
+  /** rivals подставляет сервер: кто из живых игроков группы уже сыграл. */
+  | { type: 'cupFinish'; log: ShiftEvent[]; rivals?: CupEntry[] };
 
-export interface CupResult {
-  served: number;
-  wrong: number;
-  left: number;
-  ms: number;
+export interface CupInfo {
+  seed: number;
+  startedAt: number;
+  league: number;
+  group: string;
+  score?: number;
+  served?: number;
+  wrong?: number;
+  left?: number;
+  ok?: boolean;
+  table?: CupEntry[];
 }
 
 export interface HeroResult {
   hero: HeroState;
   /** Что выпало из сундучка, итог Кубка и т. п. — для экрана. */
   reward?: { money?: number; gems?: number; items?: string[]; place?: number; of?: number; day?: number };
-  /** Для cupStart: смена Кубка. */
-  cup?: { seed: number; group: number };
+  /** Кубок: смена (cupStart) или итог (cupFinish). */
+  cup?: CupInfo;
 }
 

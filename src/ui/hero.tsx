@@ -1,12 +1,16 @@
 // Герой: вкладка с профилем, инвентарём, домом, питомцем, сундучком и Кубком.
 // Работает и без кофейни — поэтому компоненты получают героя через пропсы, а не из состояния кофейни.
 import { useEffect, useState } from 'preact/hooks';
-import { PET_SKINS, heroBonus, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
+import { type CupInfo, PET_SKINS, heroBonus, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
 import type { CafeState } from '../core/types';
 import { fmtNum, L, t } from '../i18n';
 import { CONSUMABLES, BONUS_CAP, GEAR_ORDER, GEAR_SLOTS, GEAR_STAT, HERO_INV_CAP, ITEM_KINDS, allItems, itemDef, sellPrice, type GearRole, type GearStat, type HeroBonus, type ItemKind } from '../core/items';
 import { HOME_SLOTS, heroCanBuy } from '../core/heroRules';
-import { cafeInventory, level } from '../core/engine';
+import { cafeInventory, createCafe, level } from '../core/engine';
+import { CUP_DRINKS, CUP_GROUP, CUP_GUESTS, LEAGUES, cupPlan, weekAvg } from '../core/cup';
+import type { ShiftEvent } from '../core/shiftlog';
+import type { GuestResult, ShiftPlan } from '../core/types';
+import { Shift } from './Shift';
 import { SLOT_LABEL as SLOT_NAMES, type DecorSlot } from '../core/content';
 import { GameCtx, useGame } from './game';
 import { useContext } from 'preact/hooks';
@@ -686,3 +690,102 @@ function BuffNote({ hero }: HeroProps) {
 }
 
 HERO_SECTIONS.unshift(HeroChest, BuffNote);
+
+// ---------- Кубок барист ----------
+
+/** Кофейня-декорация для конкурсной смены: свои продукты, одинаковая машина, без снаряжения. */
+function cupCafe(base: CafeState | null, meId: string, name: string, at: number): CafeState {
+  const s = createCafe({ code: 'CUP', owner: { id: meId, name }, npcName: '', cafeName: 'Cup', now: at });
+  for (const k of Object.keys(s.stock)) (s.stock as Record<string, number>)[k] = 99;
+  s.menu = [...CUP_DRINKS];
+  s.featured = [...CUP_DRINKS];
+  s.levels = { ...s.levels, machine: 2 };
+  s.level = 2;
+  if (base) s.cups = base.cups;
+  return s;
+}
+
+function fmtLeft(ms: number): string {
+  const m = Math.ceil(ms / 60_000);
+  return m >= 60 ? `${Math.floor(m / 60)} ч ${m % 60} мин` : `${m} мин`;
+}
+
+export function HeroCup(props: HeroProps) {
+  const { hero, heroSend, now, state, backend } = props;
+  const game = useOptionalGame();
+  const [run, setRun] = useState<{ plan: ShiftPlan; info: CupInfo } | null>(null);
+  const [res, setRes] = useState<HeroResult | null>(null);
+  const lg = LEAGUES[hero.cup.league] ?? LEAGUES[0];
+  const active = hero.cup.active;
+  const wait = hero.cup.nextAt - now;
+  async function start() {
+    const r = await heroSend({ type: 'cupStart' });
+    if (r?.cup) setRun({ plan: cupPlan(r.cup.seed, r.cup.startedAt), info: r.cup });
+  }
+  async function done(_results: GuestResult[], _c: number, log?: ShiftEvent[]) {
+    setRun(null);
+    const r = await heroSend({ type: 'cupFinish', log: log ?? [] });
+    if (r) setRes(r);
+  }
+  const fakeGame = run
+    ? {
+        state: cupCafe(state, hero.id, hero.name, run.info.startedAt),
+        me: game?.me ?? { id: hero.id, name: hero.name },
+        now,
+        backend,
+        send: async () => null,
+        toast: game?.toast ?? (() => {}),
+        hero,
+        heroSend,
+        refresh: async () => {},
+        onLeft: () => {},
+      }
+    : null;
+  return (
+    <div class="card cup-card">
+      <div class="card-title">
+        🏆 {t('cupTitle')} <span class="tag">{lg.icon} {L(lg)}</span>
+      </div>
+      <div class="muted small">{t('bcupHint')}</div>
+      {hero.cup.best.length > 0 && <div class="small">{t('cupWeek', { avg: fmtNum(weekAvg(hero.cup.best)), n: Math.min(5, hero.cup.best.length) })}</div>}
+      {res?.cup && (
+        <div class="cup-result">
+          <b>{t('cupPlace', { place: res.reward?.place ?? 0, of: CUP_GROUP })}</b>
+          <div class="small">
+            {t('cupScore', { score: fmtNum(res.cup.score ?? 0), served: res.cup.served ?? 0, n: CUP_GUESTS })} · <WalletIcon size={14} /> +{res.reward?.money}
+          </div>
+          {res.cup.ok === false && <div class="small muted">{t('cupNotCounted')}</div>}
+          <div class="cup-table">
+            {(res.cup.table ?? []).slice(0, 5).map((e, k) => (
+              <div class={`row small ${e.id === hero.id ? 'me' : ''}`}>
+                <span class="cup-pos">{k + 1}</span>
+                <span class="grow">{e.id === hero.id ? t('you') : e.name}</span>
+                <b>{fmtNum(e.score)}</b>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {active ? (
+        <button class="btn primary wide" onClick={start}>
+          ▶ {t('cupResume')}
+        </button>
+      ) : wait > 0 ? (
+        <div class="small muted">⏳ {t('cupNext', { t: fmtLeft(wait) })}</div>
+      ) : (
+        <button class="btn primary wide" onClick={start}>
+          🏆 {t('cupStart', { n: CUP_GUESTS })}
+        </button>
+      )}
+      {run && fakeGame && (
+        <div class="cup-overlay">
+          <GameCtx.Provider value={fakeGame as never}>
+            <Shift plan={run.plan} onDone={done} />
+          </GameCtx.Provider>
+        </div>
+      )}
+    </div>
+  );
+}
+
+HERO_SECTIONS.splice(1, 0, HeroCup);

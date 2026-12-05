@@ -10,6 +10,8 @@ import { GameError, type CafeState, type Command, type Player } from '../_shared
 import { peekOf } from '../_shared/core/peek.ts';
 import { GEM_PACKS, type Logo, type Role } from '../_shared/core/content.ts';
 import { insert, remove, select, update } from '../_shared/db.ts';
+import { CUP_GROUP, type CupEntry } from '../_shared/core/cup.ts';
+import { rollWeek } from '../_shared/core/heroRules.ts';
 import { botApi, verifyInitData } from '../_shared/telegram.ts';
 
 const BOT_TOKEN = Deno.env.get('BOT_TOKEN')!;
@@ -150,6 +152,25 @@ async function ratings(myCode: string | null) {
   return { today: withMe(board(today), today), week: withMe(board(week), week), all: withMe(board(all), all) };
 }
 
+interface CupGroupRow {
+  id: number;
+  league: number;
+  seed: number;
+  created_at: string;
+  results: CupEntry[];
+  closed: boolean;
+}
+
+/** Ближайшая открытая группа Кубка своей лиги (моложе суток, есть места, игрок в ней ещё не играл) или новая. */
+async function openCupGroup(league: number, actor: string): Promise<CupGroupRow> {
+  const since = new Date(Date.now() - 24 * 3_600_000).toISOString();
+  const rows = await select<CupGroupRow>('cup_groups', `league=eq.${league}&closed=eq.false&created_at=gte.${since}&order=created_at.asc&limit=10&select=*`);
+  const g = rows.find((x) => x.results.length < CUP_GROUP && !x.results.some((e) => e.id === actor));
+  if (g) return g;
+  const seed = Math.floor(Math.random() * 2_000_000_000);
+  return (await insert<CupGroupRow>('cup_groups', { league, seed }))[0];
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   // Колбэк AdsGram «награда»: GET ?adsgram=1&userid=[userId]&secret=…  (secret задаётся в кабинете AdsGram и в секретах функции)
@@ -288,10 +309,35 @@ Deno.serve(async (req) => {
           const used = rows[0] ? await update('ad_rewards', `id=eq.${rows[0].id}&used=eq.false`, { used: true }) : [];
           if (!used.length) return fail('ad_not_confirmed');
         }
+        // Кубок: группу и соперников выбирает сервер, клиентские значения отбрасываем
+        if (cmd.type === 'cupStart') {
+          delete cmd.group;
+          delete cmd.seed;
+        }
+        if (cmd.type === 'cupFinish') delete cmd.rivals;
         for (let attempt = 0; attempt < 3; attempt++) {
           const { hero, version } = await loadHero(user.id, user.first_name || '');
-          const r = applyHero(hero, cmd, Date.now());
-          if (await saveHero(user.id, r.hero, version)) return json(r);
+          const now = Date.now();
+          let group: CupGroupRow | null = null;
+          if (cmd.type === 'cupStart' && !hero.cup.active) {
+            const probe = structuredClone(hero);
+            rollWeek(probe, now);
+            group = await openCupGroup(probe.cup.league, actor);
+            cmd.group = String(group.id);
+            cmd.seed = group.seed;
+          }
+          if (cmd.type === 'cupFinish' && hero.cup.active && hero.cup.active.group !== 'local') {
+            group = (await select<CupGroupRow>('cup_groups', `id=eq.${Number(hero.cup.active.group)}&select=*`))[0] ?? null;
+            cmd.rivals = (group?.results ?? []).filter((x) => x.id !== actor);
+          }
+          const r = applyHero(hero, cmd, now);
+          if (await saveHero(user.id, r.hero, version)) {
+            if (cmd.type === 'cupFinish' && group && r.cup) {
+              const results = [...group.results.filter((x) => x.id !== actor), { id: actor, name: r.hero.name, score: r.cup.score ?? 0 }];
+              await update('cup_groups', `id=eq.${group.id}`, { results, closed: results.length >= CUP_GROUP });
+            }
+            return json(r);
+          }
         }
         return fail('conflict');
       }

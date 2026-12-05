@@ -4,6 +4,20 @@ import { CONSUMABLES, GEAR_SLOTS, HERO_INV_CAP, invAdd, invTake, itemDef, sellPr
 import { CONFIG, ROOM_SLOTS } from './content.ts';
 import { GameError } from './types.ts';
 import { openChest, restoreStreak } from './chests.ts';
+import { CUP_COOLDOWN, CUP_DURATION, CUP_GROUP, CUP_GUESTS, cupPlan, cupReward, cupScore, cupTable, cupWeek, rollLeague } from './cup.ts';
+import { hashString } from './rng.ts';
+
+/** Запас на приход гостей и отправку результата. */
+const CUP_GRACE = 5 * 60_000;
+
+/** Новая неделя: лига по итогам прошлой, лучшие результаты обнуляются. */
+export function rollWeek(h: HeroState, at: number) {
+  const w = cupWeek(at);
+  if (h.cup.week === w) return;
+  if (h.cup.week) h.cup.league = rollLeague(h.cup.league, h.cup.best);
+  h.cup.best = [];
+  h.cup.week = w;
+}
 
 /** Что герой может купить сам: вещи для дома и для подарка кофейне (зал, комната отдыха). */
 export function heroCanBuy(id: string): boolean {
@@ -122,6 +136,43 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
       // adProof проверяет сервер (просмотр рекламы); здесь — только правила серии
       restoreStreak(h, at);
       break;
+    case 'cupStart': {
+      rollWeek(h, at);
+      const a = h.cup.active;
+      if (a && at < a.startedAt + CUP_DURATION + CUP_GRACE) {
+        // Попытка уже идёт (перезагрузка) — продолжаем ту же смену
+        r.cup = { seed: a.seed, startedAt: a.startedAt, league: h.cup.league, group: a.group };
+        break;
+      }
+      if (a) {
+        // Начатая и брошенная попытка сгорает
+        h.cup.nextAt = a.startedAt + CUP_COOLDOWN;
+        delete h.cup.active;
+      }
+      if (at < h.cup.nextAt) throw new GameError('cup_cooldown', { at: h.cup.nextAt });
+      const seed = Number.isInteger(cmd.seed) ? (cmd.seed as number) : hashString(`${h.id}:${at}:cup`);
+      h.cup.active = { group: cmd.group ?? 'local', seed, startedAt: at };
+      r.cup = { seed, startedAt: at, league: h.cup.league, group: h.cup.active.group };
+      break;
+    }
+    case 'cupFinish': {
+      const a = h.cup.active;
+      if (!a) throw new GameError('no_cup');
+      delete h.cup.active;
+      h.cup.nextAt = a.startedAt + CUP_COOLDOWN;
+      const late = at > a.startedAt + CUP_DURATION + CUP_GRACE;
+      const plan = cupPlan(a.seed, a.startedAt);
+      const sc = late ? { score: 0, served: 0, wrong: 0, left: CUP_GUESTS, ok: false } : cupScore(plan, cmd.log);
+      const rivals = (cmd.rivals ?? []).filter((x) => x.id !== h.id);
+      const table = cupTable(a.seed, h.cup.league, [...rivals, { id: h.id, name: h.name, score: sc.score }]);
+      const place = table.findIndex((x) => x.id === h.id) + 1;
+      const money = cupReward(place, h.cup.league);
+      h.wallet += money;
+      h.cup.best = [...h.cup.best, sc.score].sort((x, y) => y - x).slice(0, 5);
+      r.reward = { money, place, of: CUP_GROUP };
+      r.cup = { seed: a.seed, startedAt: a.startedAt, league: h.cup.league, group: a.group, ...sc, table };
+      break;
+    }
     case 'heroUnplace':
       delete h.home[cmd.slot];
       break;

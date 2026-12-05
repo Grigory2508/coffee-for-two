@@ -3242,3 +3242,8 @@ html, body { overflow-x: clip; }
 .chest-reward { display: grid; gap: 6px; text-align: center; }
 .chest-restore { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 2px dashed var(--line, #e2d3bd); }
 .buff-note { background: #fff3c4; }
+.cup-overlay { position: fixed; inset: 0; z-index: 50; background: var(--bg, #fbefdf); overflow: auto; }
+.cup-result { display: grid; gap: 4px; margin: 8px 0; padding: 8px; border-radius: 12px; background: #fff3c4; }
+.cup-table .row { gap: 8px; }
+.cup-table .me { font-weight: 900; }
+.cup-pos { width: 18px; text-align: right; color: var(--muted); }
