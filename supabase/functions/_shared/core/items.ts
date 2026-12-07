@@ -95,7 +95,7 @@ for (const slot of CAFE_SLOT_ORDER) {
       price: lv.cost,
       req: { cafe: EQ_REQ[i] },
       tier: i,
-      art: slot === 'storage' ? 'storage' : `${slot}-${i + 1}`,
+      art: `${slot}-${i + 1}`,
     }),
   );
 }
