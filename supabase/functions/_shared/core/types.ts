@@ -34,6 +34,8 @@ export interface Player {
   lastPetAt: number;
   /** Бонус к уюту от героя (свой питомец и т. п.), пункты потолка счастья. */
   heroJoy?: number;
+  /** Аватар героя (копия для коллег). */
+  avatar?: number;
   /** Бонусы героя для текущей роли (снаряжение, бафф) — уже с потолками. */
   gear?: { tipPct: number; patienceMs: number; energyCut: number; xpPct: number; discountPct: number };
 }

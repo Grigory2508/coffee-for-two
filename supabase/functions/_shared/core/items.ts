@@ -30,6 +30,8 @@ export interface ItemDef {
   tier: number;
   /** Складывается в стопку (расходники). */
   stack?: boolean;
+  /** Спрайт public/art/<art>.webp; нет — показывается icon. */
+  art?: string;
 }
 
 export const SELL_SHARE = 0.5;
@@ -51,14 +53,14 @@ for (const d of DECOR) {
   if (BED_SLOTS.has(d.slot)) place.push('home');
   if (SHARED_SLOTS.has(d.slot)) place.push('rest');
   const decorish = d.joy > 0 && d.rest === 0;
-  add({ id: d.id, kind: decorish ? 'decor' : 'furniture', place, slot: d.slot, name: d.name, icon: SLOT_ICON[d.slot] ?? '📦', price: d.cost, tier: d.variant });
+  add({ id: d.id, kind: decorish ? 'decor' : 'furniture', place, slot: d.slot, name: d.name, icon: SLOT_ICON[d.slot] ?? '📦', price: d.cost, tier: d.variant, art: `home-${d.id}` });
 }
 
 // Зал кофейни.
 const HALL_ICON: Record<string, string> = { table: '🪑', window: '🪟', chandelier: '💡', sconces: '🕯️', picture: '🖼️', poster: '📜', shelf: '📚', plant: '🪴' };
 for (const h of HALL_ITEMS) {
   const base = h.slot.replace(/\d$/, '');
-  add({ id: `hall:${h.id}`, kind: 'decor', place: ['hall'], slot: h.slot, name: h.name, icon: HALL_ICON[base] ?? '✨', price: h.cost, tier: h.tier });
+  add({ id: `hall:${h.id}`, kind: 'decor', place: ['hall'], slot: h.slot, name: h.name, icon: HALL_ICON[base] ?? '✨', price: h.cost, tier: h.tier, art: h.art });
 }
 
 // Посуда: набор «форма-рисунок».
@@ -74,6 +76,7 @@ for (const v of VESSEL_ORDER) {
       icon: v === 'paper' ? '🥤' : '☕',
       price,
       tier: design === 'solid' ? 0 : design === 'art' ? 2 : 1,
+      art: `cup-${v}-${design}`,
     });
   }
 }
@@ -92,6 +95,7 @@ for (const slot of CAFE_SLOT_ORDER) {
       price: lv.cost,
       req: { cafe: EQ_REQ[i] },
       tier: i,
+      art: slot === 'storage' ? 'storage' : `${slot}-${i + 1}`,
     }),
   );
 }
@@ -216,6 +220,7 @@ for (const slot of GEAR_ORDER) {
       price: GEAR_PRICE[tier],
       req: GEAR_HERO_LEVEL[tier] ? { hero: GEAR_HERO_LEVEL[tier] } : undefined,
       tier,
+      art: `gear-${slot}`,
     });
   }
 }
@@ -268,5 +273,5 @@ export const PATIENCE_BUFF = 0.15;
 export const TIPS_BUFF = 0.5;
 
 for (const [id, c] of Object.entries(CONSUMABLES)) {
-  add({ id, kind: 'consumable', place: ['none'], slot: 'consumable', name: c.name, icon: c.icon, price: c.price, tier: c.tier, stack: true });
+  add({ id, kind: 'consumable', place: ['none'], slot: 'consumable', name: c.name, icon: c.icon, price: c.price, tier: c.tier, stack: true, art: id.replace(':', '-') });
 }

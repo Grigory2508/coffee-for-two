@@ -52,7 +52,7 @@ import { HallTab } from './hall';
 import { CafeArt, Coin, GuestHead, Img, StockIcon, UiIcon, WalletIcon } from './icons';
 import { describeLog, playerName, roleName, roomTitle, timeAgo, useGame } from './game';
 import { ActiveOrderCard, InspectorBanner, LevelCard, OrdersBoard, StarRow } from './orders';
-import { CafeInventory, HeroCardSheet } from './hero';
+import { Avatar, CafeInventory, HeroCardSheet } from './hero';
 import { drinkLevel } from '../core/orders';
 
 // ---------- общие куски ----------
@@ -239,7 +239,7 @@ function TeamCard({ manage }: { manage?: boolean }) {
         const status = staffStatus(state, p.id, now);
         return (
           <div class="row staff-row" onClick={() => !p.isNpc && setHeroOf(p.id)}>
-            <span class="avatar small-avatar">{p.isNpc ? '🧓' : <UiIcon name={p.role} emoji={ROLES[p.role].icon} size={24} />}</span>
+            {p.avatar ? <Avatar n={p.avatar} name={p.name} size={40} /> : <span class="avatar small-avatar">{p.isNpc ? '🧓' : <UiIcon name={p.role} emoji={ROLES[p.role].icon} size={24} />}</span>}
             <div class="grow">
               <b>{p.name}</b>
               {p.id === me.id && <span class="muted small"> · {t('you')}</span>}

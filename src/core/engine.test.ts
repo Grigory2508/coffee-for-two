@@ -1227,3 +1227,15 @@ describe('имя героя', () => {
     expect(getPlayer(r.res.state, 'b')!.name).toBe('Барри Кофейный');
   });
 });
+
+describe('аватар героя', () => {
+  it('выбирается из 12, коллеги видят его в кофейне', async () => {
+    const { applyWithHero, newHero } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    let h = newHero('b', 'B', T0);
+    expect(() => applyHero(h, { type: 'heroAvatar', n: 13 }, T0)).toThrow('bad_command');
+    h = applyHero(h, { type: 'heroAvatar', n: 7 }, T0).hero;
+    const s = applyWithHero(join(fresh('manager'), 'b', T0, 'barista'), h, { type: 'seen' }, T0).res.state;
+    expect(getPlayer(s, 'b')!.avatar).toBe(7);
+  });
+});

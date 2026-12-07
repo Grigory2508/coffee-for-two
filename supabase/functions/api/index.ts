@@ -333,7 +333,7 @@ Deno.serve(async (req) => {
           const r = applyHero(hero, cmd, now);
           if (await saveHero(user.id, r.hero, version)) {
             if (cmd.type === 'cupFinish' && group && r.cup) {
-              const results = [...group.results.filter((x) => x.id !== actor), { id: actor, name: r.hero.name, score: r.cup.score ?? 0 }];
+              const results = [...group.results.filter((x) => x.id !== actor), { id: actor, name: r.hero.name, score: r.cup.score ?? 0, avatar: r.hero.avatar }];
               await update('cup_groups', `id=eq.${group.id}`, { results, closed: results.length >= CUP_GROUP });
             }
             return json(r);

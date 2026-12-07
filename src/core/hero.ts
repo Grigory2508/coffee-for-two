@@ -41,6 +41,7 @@ export interface HeroPet {
 
 export const PET_SKINS = 4;
 export const HERO_NAME_MAX = 20;
+export const AVATARS = 12;
 
 /** Имя героя: без управляющих символов и лишних пробелов, до 20 знаков. */
 export function cleanHeroName(raw: unknown): string {
@@ -97,6 +98,8 @@ export interface HeroState {
   inv: ItemStack[];
   /** Надетое снаряжение: слот → uid. */
   equip: Record<string, string>;
+  /** Аватар 1..AVATARS; 0 — первая буква имени. */
+  avatar?: number;
   /** Дом героя: слот → uid. */
   home: Record<string, string>;
   /** Дом героя как комната: открыт ли, сколько вложено, обои. Без поля — ещё не переносили из кофейни. */
@@ -170,6 +173,7 @@ export function injectHero(s: CafeState, h: HeroState, at = Date.now()) {
   if (!p) return;
   // Имя героя видят коллеги в кофейне
   if (h.name) p.name = h.name;
+  p.avatar = h.avatar;
   p.heroJoy = heroJoy(h, at);
   p.gear = heroBonus(h, p.role);
   p.wallet = Math.max(0, (p.wallet ?? 0) + h.wallet);
@@ -309,6 +313,7 @@ export interface HeroCard {
   pet: HeroState['pet'];
   cafes: HeroCafe[];
   league: number;
+  avatar?: number;
 }
 
 export function heroCard(h: HeroState): HeroCard {
@@ -322,13 +327,14 @@ export function heroCard(h: HeroState): HeroCard {
     const it = h.inv.find((x) => x.uid === uid);
     if (it) home[slot] = it.id;
   }
-  return { id: h.id, name: h.name, level: heroLevel(h), xp: h.xp, equip, home, pet: h.pet, cafes: h.cafes, league: h.cup.league };
+  return { id: h.id, name: h.name, level: heroLevel(h), xp: h.xp, equip, home, pet: h.pet, cafes: h.cafes, league: h.cup.league, avatar: h.avatar };
 }
 
 // ---------- команды героя (без кофейни) ----------
 
 export type HeroCommand =
   | { type: 'heroRename'; name: string }
+  | { type: 'heroAvatar'; n: number }
   | { type: 'heroBuy'; id: string }
   | { type: 'heroSell'; uid: string }
   | { type: 'heroEquip'; uid: string }

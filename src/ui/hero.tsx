@@ -1,7 +1,7 @@
 // Герой: вкладка с профилем, инвентарём, домом, питомцем, сундучком и Кубком.
 // Работает и без кофейни — поэтому компоненты получают героя через пропсы, а не из состояния кофейни.
 import { useEffect, useState } from 'preact/hooks';
-import { type CupInfo, HERO_NAME_MAX, PET_SKINS, cleanHeroName, heroBonus, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
+import { AVATARS, type CupInfo, HERO_NAME_MAX, PET_SKINS, cleanHeroName, heroBonus, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
 import type { CafeState } from '../core/types';
 import { fmtNum, L, t } from '../i18n';
 import { CONSUMABLES, BONUS_CAP, GEAR_ORDER, GEAR_SLOTS, GEAR_STAT, HERO_INV_CAP, ITEM_KINDS, allItems, itemDef, sellPrice, type GearRole, type GearStat, type HeroBonus, type ItemKind } from '../core/items';
@@ -30,7 +30,7 @@ export function withHeroView(s: CafeState, hero: HeroState | null, meId: string)
   if (i < 0) return s;
   const p = s.players[i];
   const players = s.players.slice();
-  players[i] = { ...p, name: hero.name || p.name, gems: (p.gems ?? 0) + (hero.gemsPending ?? 0), wallet: (p.wallet ?? 0) + hero.wallet, baristaXp: Math.max(p.baristaXp ?? 0, hero.xp.barista), managerXp: Math.max(p.managerXp ?? 0, hero.xp.manager) };
+  players[i] = { ...p, name: hero.name || p.name, avatar: hero.avatar, gems: (p.gems ?? 0) + (hero.gemsPending ?? 0), wallet: (p.wallet ?? 0) + hero.wallet, baristaXp: Math.max(p.baristaXp ?? 0, hero.xp.barista), managerXp: Math.max(p.managerXp ?? 0, hero.xp.manager) };
   return { ...s, players };
 }
 
@@ -68,6 +68,7 @@ function XpBar({ label, xp }: { label: string; xp: number }) {
 /** Профиль героя: уровень, мастерство, кошелёк, история кофеен. */
 export function HeroProfile({ hero, wallet, heroSend }: { hero: HeroState; wallet: number; heroSend?: HeroProps['heroSend'] }) {
   const [editing, setEditing] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [name, setName] = useState(hero.name);
   const clean = cleanHeroName(name);
   async function save() {
@@ -77,7 +78,8 @@ export function HeroProfile({ hero, wallet, heroSend }: { hero: HeroState; walle
   return (
     <div class="card hero-card">
       <div class="hero-head">
-        <div class="hero-ava">{hero.name.slice(0, 1).toUpperCase()}</div>
+        <Avatar n={hero.avatar} name={hero.name} onClick={heroSend ? () => setPicking(true) : undefined} />
+        {picking && heroSend && <AvatarPicker hero={hero} heroSend={heroSend} onClose={() => setPicking(false)} />}
         <div class="grow">
           <button class="hero-name-btn" disabled={!heroSend || editing} onClick={() => (setName(hero.name), setEditing(true))} aria-label={t('heroRename')}>
             <b class="hero-name">{hero.name}</b> {heroSend && !editing && <span class="muted small">✏️</span>}
@@ -174,7 +176,7 @@ export function HeroCardSheet({ player, backend, onClose }: { player: string; ba
         ) : (
           <>
             <div class="hero-head">
-              <div class="hero-ava">{card.name.slice(0, 1).toUpperCase()}</div>
+              <Avatar n={card.avatar} name={card.name} />
               <div class="grow">
                 <b class="hero-name">{card.name}</b>
                 <div class="small muted">{t('heroLevel', { n: card.level })}</div>
@@ -806,6 +808,7 @@ export function HeroCup(props: HeroProps) {
             {(res.cup.table ?? []).slice(0, 5).map((e, k) => (
               <div class={`row small ${e.id === hero.id ? 'me' : ''}`}>
                 <span class="cup-pos">{k + 1}</span>
+                <Avatar n={e.avatar} name={e.name} size={26} />
                 <span class="grow">{e.id === hero.id ? t('you') : e.name}</span>
                 <b>{fmtNum(e.score)}</b>
               </div>
@@ -843,4 +846,47 @@ export function ItemIcon({ id }: { id: string }) {
   const name = d?.art ? sprite(d.art) : '';
   if (name && ART_RATIO[name]) return <img class="inv-img" src={art(name)} alt="" draggable={false} />;
   return <span class="inv-ico">{d?.icon ?? '📦'}</span>;
+}
+
+/** Аватар героя: картинка 1..12 или первая буква имени. */
+export function Avatar({ n, name, size = 52, onClick }: { n?: number; name: string; size?: number; onClick?: () => void }) {
+  const style = { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.46)}px` };
+  const inner = n && n > 0 ? <img src={art(`ava-${n}`)} alt="" draggable={false} /> : name.slice(0, 1).toUpperCase();
+  return onClick ? (
+    <button class="hero-ava" style={style} onClick={onClick} aria-label={t('avatarPick')}>
+      {inner}
+      <span class="ava-edit">✏️</span>
+    </button>
+  ) : (
+    <div class="hero-ava" style={style}>
+      {inner}
+    </div>
+  );
+}
+
+/** Выбор аватара героя. */
+function AvatarPicker({ hero, heroSend, onClose }: { hero: HeroState; heroSend: HeroProps['heroSend']; onClose: () => void }) {
+  return (
+    <div class="sheet-bg" onClick={onClose}>
+      <div class="sheet" onClick={(e) => e.stopPropagation()}>
+        <div class="sheet-grip" />
+        <div class="card-title">{t('avatarPick')}</div>
+        <div class="ava-grid">
+          {Array.from({ length: AVATARS + 1 }, (_, n) => (
+            <button
+              class={`ava-opt ${(hero.avatar ?? 0) === n ? 'on' : ''}`}
+              onClick={async () => {
+                if (await heroSend({ type: 'heroAvatar', n })) onClose();
+              }}
+            >
+              <Avatar n={n} name={hero.name} size={60} />
+            </button>
+          ))}
+        </div>
+        <button class="btn wide" onClick={onClose}>
+          {t('close')}
+        </button>
+      </div>
+    </div>
+  );
 }

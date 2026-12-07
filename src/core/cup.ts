@@ -64,11 +64,14 @@ export function cupScore(plan: ShiftPlan, log: ShiftEvent[]): { score: number; s
 
 const BOT_NAMES = ['Аня', 'Миша', 'Лиза', 'Тимур', 'Оля', 'Саша', 'Дима', 'Катя', 'Ваня', 'Нина', 'Гоша', 'Вера', 'Рома', 'Юля', 'Артём', 'Соня', 'Лёва', 'Маша', 'Костя', 'Зоя', 'Эрик', 'Ася'];
 
+const FEMALE = new Set(['Аня', 'Лиза', 'Оля', 'Саша', 'Катя', 'Нина', 'Вера', 'Юля', 'Соня', 'Маша', 'Зоя', 'Ася']);
+
 export interface CupEntry {
   id: string;
   name: string;
   score: number;
   bot?: boolean;
+  avatar?: number;
 }
 
 /** Боты группы: результаты от seed группы, разброс под лигу (в Бронзе ошибаются и медлят, в Бриллианте почти идеальны). */
@@ -84,7 +87,10 @@ export function cupBots(seed: number, league: number, n: number): CupEntry[] {
       if (r < s) score += 1000 + Math.round(500 * Math.min(1, Math.max(0, s - 0.3 + (rnd() - 0.5) * 0.4)));
       else if (r < s + (1 - s) * 0.6) score += 200;
     }
-    out.push({ id: `bot${k}`, name: BOT_NAMES[Math.floor(rnd() * BOT_NAMES.length)], score, bot: true });
+    const name = BOT_NAMES[Math.floor(rnd() * BOT_NAMES.length)];
+    // Аватары: нечётные — женские, чётные — мужские
+    const avatar = (FEMALE.has(name) ? 1 : 2) + 2 * Math.floor(rnd() * 6);
+    out.push({ id: `bot${k}`, name, score, bot: true, avatar });
   }
   return out;
 }

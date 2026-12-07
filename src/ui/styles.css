@@ -3267,3 +3267,13 @@ html, body { overflow-x: clip; }
 @keyframes chest-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-4px) rotate(-2deg); } }
 @keyframes chest-pop { 0% { transform: scale(.7); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
 .pet-preview { display: grid; place-items: center; margin: 4px 0 8px; } .pet-preview .cat-portrait { width: 110px; height: auto; }
+.hero-ava { position: relative; overflow: hidden; padding: 0; font-family: inherit; }
+.hero-ava img { width: 100%; height: 100%; object-fit: cover; display: block; }
+button.hero-ava { cursor: pointer; overflow: visible; }
+button.hero-ava img { border-radius: 50%; }
+.ava-edit { position: absolute; right: -4px; bottom: -4px; font-size: 13px; background: var(--paper); border: 2px solid var(--outline); border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; }
+.ava-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 10px 0 14px; justify-items: center; }
+.ava-opt { background: none; border: 0; padding: 3px; border-radius: 50%; }
+.ava-opt.on { box-shadow: 0 0 0 3px #f0b429; }
+.cup-table .hero-ava { border-width: 2px; }
+.staff-row .hero-ava { border-width: 2px; flex: none; }

@@ -1,5 +1,5 @@
 // Команды героя, которые не требуют кофейни: покупки, инвентарь, дом, питомец, сундучки, Кубок.
-import { PET_SKINS, cleanHeroName, heroLevel, migrateHero, petNow, type HeroCommand, type HeroResult, type HeroState } from './hero.ts';
+import { AVATARS, PET_SKINS, cleanHeroName, heroLevel, migrateHero, petNow, type HeroCommand, type HeroResult, type HeroState } from './hero.ts';
 import { CONSUMABLES, GEAR_SLOTS, HERO_INV_CAP, invAdd, invTake, itemDef, sellPrice } from './items.ts';
 import { CONFIG, ROOM_SLOTS } from './content.ts';
 import { GameError } from './types.ts';
@@ -46,6 +46,12 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
       const name = cleanHeroName(cmd.name);
       if (!name) throw new GameError('bad_name');
       h.name = name;
+      break;
+    }
+    case 'heroAvatar': {
+      const n = Math.floor(Number(cmd.n));
+      if (!(n >= 0 && n <= AVATARS)) throw new GameError('bad_command');
+      h.avatar = n;
       break;
     }
     case 'heroBuy': {
@@ -167,7 +173,7 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
       const plan = cupPlan(a.seed, a.startedAt);
       const sc = late ? { score: 0, served: 0, wrong: 0, left: CUP_GUESTS, ok: false } : cupScore(plan, cmd.log);
       const rivals = (cmd.rivals ?? []).filter((x) => x.id !== h.id);
-      const table = cupTable(a.seed, h.cup.league, [...rivals, { id: h.id, name: h.name, score: sc.score }]);
+      const table = cupTable(a.seed, h.cup.league, [...rivals, { id: h.id, name: h.name, score: sc.score, avatar: h.avatar }]);
       const place = table.findIndex((x) => x.id === h.id) + 1;
       const money = cupReward(place, h.cup.league);
       h.wallet += money;

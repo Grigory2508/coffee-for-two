@@ -178,7 +178,7 @@ export function App() {
         const r = await backend.heroSend(cmd);
         setHero(r.hero);
         // Новое имя сразу видят коллеги: любое действие в кофейне переносит его из героя
-        if (cmd.type === 'heroRename' && phase.kind === 'game') void sendRef.current?.({ type: 'seen' }, { quiet: true });
+        if ((cmd.type === 'heroRename' || cmd.type === 'heroAvatar') && phase.kind === 'game') void sendRef.current?.({ type: 'seen' }, { quiet: true });
         return r;
       } catch (e) {
         if (opts?.quiet) return null;
