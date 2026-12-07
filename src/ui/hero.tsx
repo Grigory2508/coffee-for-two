@@ -639,6 +639,9 @@ HERO_CARD_SECTIONS.unshift(({ card }) => {
 
 // ---------- сундучки и расходники ----------
 
+/** Сундучок по дню серии: 1–3 простой, 4–6 хороший, 7 королевский. */
+const chestSprite = (day: number) => (day >= 7 ? 'chest-3' : day >= 4 ? 'chest-2' : 'chest-1');
+
 /** Ежедневный сундучок: серия из 7 дней, возврат серии за рекламу. */
 export function HeroChest({ hero, heroSend, now }: HeroProps) {
   const st = streakStatus(hero, now);
@@ -663,14 +666,16 @@ export function HeroChest({ hero, heroSend, now }: HeroProps) {
           const cur = st.opened ? hero.streak.day : st.next;
           return (
             <div class={`chest-day ${d < cur || (st.opened && d === cur) ? 'done' : ''} ${!st.opened && d === cur ? 'today' : ''}`}>
-              <span>{d === CHEST_DAYS ? '👑' : '🎁'}</span>
+              <img class="chest-mini" src={art(chestSprite(d))} alt="" draggable={false} />
               <span class="tiny">{d}</span>
             </div>
           );
         })}
       </div>
+      {!reward && !st.opened && <img class="chest-big" src={art(chestSprite(st.next))} alt="" draggable={false} />}
       {reward ? (
         <div class="chest-reward">
+          <img class="chest-big open" src={art(chestSprite(reward.day ?? 1))} alt="" draggable={false} />
           <b>{t('chestGot', { day: reward.day ?? 1 })}</b>
           <div class="row gap wrap center">
             <span class="tag">
@@ -681,7 +686,11 @@ export function HeroChest({ hero, heroSend, now }: HeroProps) {
                 <span class="tag-ico"><ItemIcon id={id} /></span> {L(itemDef(id)?.name ?? { ru: id, en: id })}
               </span>
             ))}
-            {reward.gems ? <span class="tag">💎 +{reward.gems}</span> : null}
+            {reward.gems ? (
+              <span class="tag">
+                <img class="tag-ico" src={art('ic-gem')} alt="" /> +{reward.gems}
+              </span>
+            ) : null}
           </div>
         </div>
       ) : st.opened ? (

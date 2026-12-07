@@ -273,5 +273,5 @@ export const PATIENCE_BUFF = 0.15;
 export const TIPS_BUFF = 0.5;
 
 for (const [id, c] of Object.entries(CONSUMABLES)) {
-  add({ id, kind: 'consumable', place: ['none'], slot: 'consumable', name: c.name, icon: c.icon, price: c.price, tier: c.tier, stack: true });
+  add({ id, kind: 'consumable', place: ['none'], slot: 'consumable', name: c.name, icon: c.icon, price: c.price, tier: c.tier, stack: true, art: id.replace(':', '-') });
 }
