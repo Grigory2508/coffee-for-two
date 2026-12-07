@@ -142,7 +142,7 @@ function boxOf(p: Place, id: string) {
 
 const LAMP_TOP = 0.08; // абажур — у самого верха спрайта
 
-export function RoomScene({ kind = 'hall', placed, catMood, catKind, onSlot, locked, wallpaper }: { kind?: RoomKind; placed: Partial<Record<DecorSlot, string>>; catMood: number | null; catKind?: 'cat' | 'dog'; onSlot?: (s: DecorSlot) => void; locked?: boolean; wallpaper?: string }) {
+export function RoomScene({ kind = 'hall', placed, catMood, catKind, catSkin, onSlot, locked, wallpaper }: { kind?: RoomKind; placed: Partial<Record<DecorSlot, string>>; catMood: number | null; catKind?: 'cat' | 'dog'; catSkin?: number; onSlot?: (s: DecorSlot) => void; locked?: boolean; wallpaper?: string }) {
   const spec = ROOM_ART[kind];
   const wp = WALLPAPER_BY_ID[wallpaper ?? ''] ?? WALLPAPER_BY_ID[defaultWallpaper(kind)];
   const win = spec.window;
@@ -184,7 +184,7 @@ export function RoomScene({ kind = 'hall', placed, catMood, catKind, onSlot, loc
       })}
       {catMood !== null && (
 hasCatArt() ? (
-          <img class="layer room-cat cat-sprite" src={art(petSprite(catKind, catMood))} style={{ left: '30%', width: catKind === 'dog' ? '16%' : '14%', bottom: '4%' }} alt="" draggable={false} />
+          <img class="layer room-cat cat-sprite" src={art(petSprite(catKind, catMood, catSkin))} style={{ left: '30%', width: catKind === 'dog' ? '16%' : '14%', bottom: '4%' }} alt="" draggable={false} />
         ) : (
                   <svg viewBox="-12 -2 140 100" class="layer room-cat" style={{ left: '30%', width: '12%', bottom: '4%' }} aria-hidden="true">
           <CatShape mood={catMood} />

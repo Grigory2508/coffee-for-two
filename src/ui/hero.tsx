@@ -20,7 +20,7 @@ import { ART_RATIO } from './artSizes';
 import { sprite } from './hall';
 import { CHEST_DAYS, streakStatus } from '../core/chests';
 import { adsAvailable, showRewardedAd } from '../net/ads';
-import { PetPortrait } from './art';
+import { PetPortrait, RoomScene } from './art';
 import { CONFIG } from '../core/content';
 
 /** Вид кофейни для отрисовки: кошелёк игрока = герой + накопленное в кофейне, опыт — из героя. */
@@ -346,13 +346,28 @@ function HeroInventory({ hero, heroSend, state }: HeroProps) {
 }
 
 /** Дом героя: слоты и покупка мебели на личные деньги. */
-function HeroHome({ hero, heroSend, wallet }: HeroProps) {
+function HeroHome({ hero, heroSend, wallet, now }: HeroProps) {
   const [slot, setSlot] = useState<string | null>(null);
+  const placed: Record<string, string> = {};
+  for (const [sl, uid] of Object.entries(hero.home)) {
+    const it = hero.inv.find((x) => x.uid === uid);
+    if (it) placed[sl] = it.id;
+  }
+  const pet = hero.pet ? petNow(hero.pet, now) : null;
   return (
-    <div class="card">
+    <div class="card hero-home-card">
       <div class="card-title">
         🏠 {t('heroHome')} {hero.room && !hero.room.open ? <span class="muted small">· {t('heroHomeClosed')}</span> : null}
       </div>
+      <RoomScene
+        kind="bedroom"
+        placed={placed as Partial<Record<DecorSlot, string>>}
+        wallpaper={hero.room?.wallpaper}
+        catMood={pet ? pet.mood : null}
+        catKind={pet?.kind}
+        catSkin={pet?.skin}
+        onSlot={(sl) => setSlot(sl)}
+      />
       <div class="home-slots">
         {HOME_SLOTS.map((sl) => {
           const uid = hero.home[sl];

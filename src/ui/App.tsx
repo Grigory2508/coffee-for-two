@@ -9,7 +9,7 @@ import { now as clockNow, resetTime, skipTime, timeOffset } from '../platform/cl
 import { config } from '../platform/config';
 import { getIdentity } from '../platform/identity';
 import { tg } from '../platform/telegram';
-import { CafeArt, UiIcon } from './icons';
+import { CafeArt, UiIcon, art } from './icons';
 import { describeLog, GameCtx, timeAgo, useGame, type Game } from './game';
 import { CafeInfoTab, CounterTab, Header, OfficeTab, RoomTab, ShiftResult, TeamTab, teamBadge } from './screens';
 import { RatingsTab } from './social';
@@ -52,7 +52,7 @@ export function App() {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [state, setState] = useState<CafeState | null>(null);
   const [hero, setHero] = useState<HeroState | null>(null);
-  const [soloHero, setSoloHero] = useState(false);
+  const [soloHero, setSoloHero] = useState<false | 'profile' | 'home'>(false);
   const [now, setNow] = useState(clockNow());
   const [tab, setTab] = useState<Tab>('work');
   // «Пока тебя не было» — один раз при входе, живые события его не открывают
@@ -310,14 +310,16 @@ export function App() {
     return (
       <Welcome
         hero={hero}
-        onHero={async () => {
+        onHero={async (part: 'profile' | 'home') => {
           // Герой мог не загрузиться при старте (сеть) — пробуем ещё раз
           if (!hero) {
             const h = await backend.hero().catch(() => null);
             if (!h) return toast(t('heroLoadFail'));
             setHero(h);
           }
-          setSoloHero(true);
+          setSoloHero(part);
+          if (part === 'home') window.setTimeout(() => document.querySelector('.hero-home-card')?.scrollIntoView({ block: 'start' }), 60);
+          else window.scrollTo(0, 0);
         }}
         onCreate={async (name, role, logo) => {
           try {
@@ -539,7 +541,7 @@ export function App() {
 
 // ---------- онбординг ----------
 
-function Welcome({ onCreate, toastText, onHero, hero }: { onCreate: (name: string, role: Role, logo: Logo) => void; toastText: string | null; onHero?: () => void; hero?: HeroState | null }) {
+function Welcome({ onCreate, toastText, onHero, hero }: { onCreate: (name: string, role: Role, logo: Logo) => void; toastText: string | null; onHero?: (part: 'profile' | 'home') => void; hero?: HeroState | null }) {
   const [name, setName] = useState(t('cafeNameDefault'));
   const [logo, setLogo] = useState<Logo>(randomLogo);
   const [role, setRole] = useState<Role>('barista');
@@ -550,14 +552,20 @@ function Welcome({ onCreate, toastText, onHero, hero }: { onCreate: (name: strin
       <CafeArt />
       <div class="onb-body">
         {onHero && (
-          <button class="hero-entry" onClick={onHero}>
-            <Avatar n={hero?.avatar} name={hero?.name || '?'} size={44} />
-            <span class="grow">
-              <b>{hero?.name || t('myHero')}</b>
-              <span class="muted small">{t('heroEntryHint')}</span>
-            </span>
-            <span class="hero-entry-go">›</span>
-          </button>
+          <div class="hero-entry-row">
+            <button class="hero-entry" onClick={() => onHero('profile')}>
+              <Avatar n={hero?.avatar} name={hero?.name || '?'} size={44} />
+              <span class="grow">
+                <b>{hero?.name || t('myHero')}</b>
+                <span class="muted small">{t('heroEntryHint')}</span>
+              </span>
+              <span class="hero-entry-go">›</span>
+            </button>
+            <button class="hero-entry home-entry" onClick={() => onHero('home')} aria-label={t('myHome')}>
+              <img src={art('ic-home')} alt="" draggable={false} />
+              <b class="small">{t('myHome')}</b>
+            </button>
+          </div>
         )}
         <h1>{t('welcomeTitle')}</h1>
         <p class="muted">{t('welcomeText')}</p>
