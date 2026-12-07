@@ -31,20 +31,17 @@ export function CatShape({ mood }: { mood: number }) {
 export const catSprite = (mood: number) => (mood > 66 ? 'cat-happy' : mood > 33 ? 'cat-calm' : 'cat-sad');
 export const hasCatArt = () => !!ART_RATIO['cat-happy'];
 
-/** Питомец: кот (арт или вектор) или собака (пока эмодзи — арт ещё не нарисован). */
+/** Спрайт питомца по настроению. */
+export const petSprite = (kind: 'cat' | 'dog' | undefined, mood: number) => (kind === 'dog' ? catSprite(mood).replace('cat-', 'dog-') : catSprite(mood));
+
+/** Питомец: кот или собака. Окрасы пока — перекраска основного спрайта. */
 export function PetPortrait({ kind, mood, skin = 0 }: { kind?: 'cat' | 'dog'; mood: number; skin?: number }) {
-  if (kind === 'dog') {
-    const face = mood > 70 ? '🐶' : mood > 35 ? '🐕' : '🐕‍🦺';
+  const name = petSprite(kind, mood);
+  if (ART_RATIO[name]) return <img class={`cat-portrait pet-skin${skin}`} src={art(name)} alt="" draggable={false} />;
+  if (kind === 'dog')
     return (
       <span class={`pet-emoji skin${skin}`} aria-hidden="true">
-        {face}
-      </span>
-    );
-  }
-  if (skin > 0 && !hasCatArt())
-    return (
-      <span class={`pet-emoji skin${skin}`} aria-hidden="true">
-        🐈
+        🐶
       </span>
     );
   return <CatPortrait mood={mood} />;
@@ -141,7 +138,7 @@ function boxOf(p: Place, id: string) {
 
 const LAMP_TOP = 0.08; // абажур — у самого верха спрайта
 
-export function RoomScene({ kind = 'hall', placed, catMood, onSlot, locked, wallpaper }: { kind?: RoomKind; placed: Partial<Record<DecorSlot, string>>; catMood: number | null; onSlot?: (s: DecorSlot) => void; locked?: boolean; wallpaper?: string }) {
+export function RoomScene({ kind = 'hall', placed, catMood, catKind, onSlot, locked, wallpaper }: { kind?: RoomKind; placed: Partial<Record<DecorSlot, string>>; catMood: number | null; catKind?: 'cat' | 'dog'; onSlot?: (s: DecorSlot) => void; locked?: boolean; wallpaper?: string }) {
   const spec = ROOM_ART[kind];
   const wp = WALLPAPER_BY_ID[wallpaper ?? ''] ?? WALLPAPER_BY_ID[defaultWallpaper(kind)];
   const win = spec.window;
@@ -183,7 +180,7 @@ export function RoomScene({ kind = 'hall', placed, catMood, onSlot, locked, wall
       })}
       {catMood !== null && (
 hasCatArt() ? (
-          <img class="layer room-cat cat-sprite" src={art(catSprite(catMood))} style={{ left: '30%', width: '14%', bottom: '4%' }} alt="" draggable={false} />
+          <img class="layer room-cat cat-sprite" src={art(petSprite(catKind, catMood))} style={{ left: '30%', width: catKind === 'dog' ? '16%' : '14%', bottom: '4%' }} alt="" draggable={false} />
         ) : (
                   <svg viewBox="-12 -2 140 100" class="layer room-cat" style={{ left: '30%', width: '12%', bottom: '4%' }} aria-hidden="true">
           <CatShape mood={catMood} />

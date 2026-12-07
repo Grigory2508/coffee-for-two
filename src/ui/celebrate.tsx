@@ -24,7 +24,7 @@ export function celebrationFor(cmd: Command): Celebration | null {
     case 'sendGift':
       return { icon: cmd.kind === 'gift' ? '🎁' : '💌', title: t('celebGift') };
     case 'adoptCat':
-      return { icon: '🐈', title: t('celebCat'), sub: cmd.name };
+      return cmd.kind === 'dog' ? { icon: '🐕', title: t('celebDog'), sub: cmd.name } : { icon: '🐈', title: t('celebCat'), sub: cmd.name };
     default:
       return null;
   }

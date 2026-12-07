@@ -3255,3 +3255,7 @@ html, body { overflow-x: clip; }
 .row-icons { display: inline-flex; gap: 4px; vertical-align: middle; }
 .row-icons .inv-img { width: 24px; height: 24px; } .row-icons .inv-ico { font-size: 18px; }
 .tag-ico { display: inline-flex; width: 20px; height: 20px; vertical-align: middle; } .tag-ico .inv-img { width: 20px; height: 20px; } .tag-ico .inv-ico { font-size: 16px; }
+/* Окрасы питомцев до отдельного арта: перекраска основного спрайта */
+.pet-skin1 { filter: sepia(.35) saturate(.8) brightness(.78); }
+.pet-skin2 { filter: grayscale(.9) brightness(.95) contrast(1.05); }
+.pet-skin3 { filter: saturate(.35) brightness(1.18); }

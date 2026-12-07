@@ -1220,7 +1220,7 @@ function RoomPage({ roomKey }: { roomKey: string }) {
 
   return (
     <div class="room-wrap">
-      <RoomScene kind={room.kind} placed={room.placed} wallpaper={room.wallpaper} catMood={room.kind === 'hall' && state.cat ? state.cat.mood : null} onSlot={canEdit ? setSlot : undefined} />
+      <RoomScene kind={room.kind} placed={room.placed} wallpaper={room.wallpaper} catMood={room.kind === 'hall' && state.cat ? state.cat.mood : null} catKind={state.cat?.kind} onSlot={canEdit ? setSlot : undefined} />
       <div class="card">
         <div class="card-title">
           {ROOMS[room.kind].icon} {title}
