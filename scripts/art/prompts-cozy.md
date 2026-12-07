@@ -63,3 +63,17 @@
 Референс: G2 (зал). Имена по порядку: `ic-counter,ic-cafe,ic-home,ic-top,ic-team,ic-office,ic-barista,ic-manager,ic-gem,ic-ads-paper,ic-ads-social,ic-gift`.
 Нарезка: `GRID=4x3 python3 scripts/art/objs.py <лист> public/art <имена> 0.6`.
 > STYLE … An icon sheet for a cozy cafe game: 12 separate chunky icons in a strict 4×3 grid on a pure white background, each icon centered in its cell with wide empty margins, all icons the same visual size and weight, thick warm dark-brown outline, flat pastel fills, readable at 24 px. Row 1: a steaming coffee cup on a saucer; a tiny cafe storefront with a striped pink awning; a cozy little house with a heart window; a golden trophy cup with a star. Row 2: two overlapping speech bubbles (pink and lavender); a clipboard with a checklist; a barista apron with a coffee bean pocket; a notebook with a pencil and a little box. Row 3: a faceted lavender gem; a folded newspaper with a coffee cup picture; a smartphone with a heart on screen; a gift box with a butter-yellow ribbon. DO NOT: text, letters, numbers, logos, backgrounds, frames around icons, cast shadows, duplicates.
+
+## Листы 08.12 (Gemini «Hydrogen», не Pro). Исходники — `ART\сырьё\`
+| Лист | Референс | Сетка | Имена |
+|---|---|---|---|
+| K3-dog | K1-cat | 3×1 | dog-happy, dog-calm, dog-sad (масштаб ×0.46 под кота) |
+| K4-cat-coats | K1-cat | 3×3 | cat-s1..3-{happy,calm,sad}: смокинг, серый полосатый, кремовый |
+| K5-dog-coats | K3-dog | 3×3 | dog-s1..3-{happy,calm,sad}: шоколадный, чёрно-подпалый, белый |
+| E1-gear | K2-icons | 5×2 | gear-apron, shoes, watch, pitcher, tamper, badge, notebook, phone, laptop, cards (редкость — рамкой) |
+| R1-rewards | K2-icons | 3×2 | con-energy, con-tips, con-patience, chest-1, chest-2, chest-3 |
+| A1-avatars | C1-guests | 4×3 | ava-1..12 (нечётные — женские, чётные — мужские), вырезка под круг 160×160 |
+| Q1-storage-fridge | лента техники | 3×2 | storage-1..3, fridge-1..3 (×0.75) |
+| B1-counter-back | scene-counter | фон 4:3 | scene-counter-back, 1000×747; расстановка — COUNTER_PLACE в screens.tsx |
+
+Промпты — тот же STYLE-блок, «скопируй у референса технику и раскладку, но не сам предмет», запреты в конце. Нарезка: `GRID=CxR python3 scripts/art/objs.py <лист> <папка> <имена> 0.6`, затем `python3 scripts/art/sizes.py`.
