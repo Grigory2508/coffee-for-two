@@ -1,7 +1,7 @@
 // Герой: вкладка с профилем, инвентарём, домом, питомцем, сундучком и Кубком.
 // Работает и без кофейни — поэтому компоненты получают героя через пропсы, а не из состояния кофейни.
 import { useEffect, useState } from 'preact/hooks';
-import { type CupInfo, PET_SKINS, heroBonus, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
+import { type CupInfo, HERO_NAME_MAX, PET_SKINS, cleanHeroName, heroBonus, heroJoy, heroLevel, petNow, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
 import type { CafeState } from '../core/types';
 import { fmtNum, L, t } from '../i18n';
 import { CONSUMABLES, BONUS_CAP, GEAR_ORDER, GEAR_SLOTS, GEAR_STAT, HERO_INV_CAP, ITEM_KINDS, allItems, itemDef, sellPrice, type GearRole, type GearStat, type HeroBonus, type ItemKind } from '../core/items';
@@ -28,7 +28,7 @@ export function withHeroView(s: CafeState, hero: HeroState | null, meId: string)
   if (i < 0) return s;
   const p = s.players[i];
   const players = s.players.slice();
-  players[i] = { ...p, gems: (p.gems ?? 0) + (hero.gemsPending ?? 0), wallet: (p.wallet ?? 0) + hero.wallet, baristaXp: Math.max(p.baristaXp ?? 0, hero.xp.barista), managerXp: Math.max(p.managerXp ?? 0, hero.xp.manager) };
+  players[i] = { ...p, name: hero.name || p.name, gems: (p.gems ?? 0) + (hero.gemsPending ?? 0), wallet: (p.wallet ?? 0) + hero.wallet, baristaXp: Math.max(p.baristaXp ?? 0, hero.xp.barista), managerXp: Math.max(p.managerXp ?? 0, hero.xp.manager) };
   return { ...s, players };
 }
 
@@ -64,19 +64,52 @@ function XpBar({ label, xp }: { label: string; xp: number }) {
 }
 
 /** Профиль героя: уровень, мастерство, кошелёк, история кофеен. */
-export function HeroProfile({ hero, wallet }: { hero: HeroState; wallet: number }) {
+export function HeroProfile({ hero, wallet, heroSend }: { hero: HeroState; wallet: number; heroSend?: HeroProps['heroSend'] }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(hero.name);
+  const clean = cleanHeroName(name);
+  async function save() {
+    if (!heroSend || !clean || clean === hero.name) return setEditing(false);
+    if (await heroSend({ type: 'heroRename', name: clean })) setEditing(false);
+  }
   return (
     <div class="card hero-card">
       <div class="hero-head">
         <div class="hero-ava">{hero.name.slice(0, 1).toUpperCase()}</div>
         <div class="grow">
-          <b class="hero-name">{hero.name}</b>
+          <button class="hero-name-btn" disabled={!heroSend || editing} onClick={() => (setName(hero.name), setEditing(true))} aria-label={t('heroRename')}>
+            <b class="hero-name">{hero.name}</b> {heroSend && !editing && <span class="muted small">✏️</span>}
+          </button>
           <div class="small muted">{t('heroLevel', { n: heroLevel(hero) })}</div>
         </div>
         <div class="hero-wallet">
           <WalletIcon size={18} /> <b>{fmtNum(wallet)}</b>
         </div>
       </div>
+      {editing && (
+        <form
+          class="row gap hero-rename"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <input
+            class="input grow"
+            value={name}
+            maxLength={HERO_NAME_MAX}
+            placeholder={t('heroNamePlaceholder')}
+            autoFocus
+            onInput={(e) => setName((e.target as HTMLInputElement).value)}
+          />
+          <button class="btn small ghost" type="button" onClick={() => setEditing(false)}>
+            ✕
+          </button>
+          <button class="btn small primary" type="submit" disabled={!clean}>
+            {t('save')}
+          </button>
+        </form>
+      )}
       <XpBar label={t('roleBarista')} xp={hero.xp.barista} />
       <XpBar label={t('roleManager')} xp={hero.xp.manager} />
     </div>
@@ -106,7 +139,7 @@ export function HeroPanel(props: HeroProps) {
   const { hero, wallet } = props;
   return (
     <div class="tab hero-tab">
-      <HeroProfile hero={hero} wallet={wallet} />
+      <HeroProfile hero={hero} wallet={wallet} heroSend={props.heroSend} />
       {HERO_SECTIONS.map((S) => (
         <S {...props} />
       ))}

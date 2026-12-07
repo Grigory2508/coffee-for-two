@@ -177,6 +177,8 @@ export function App() {
       try {
         const r = await backend.heroSend(cmd);
         setHero(r.hero);
+        // Новое имя сразу видят коллеги: любое действие в кофейне переносит его из героя
+        if (cmd.type === 'heroRename' && phase.kind === 'game') void sendRef.current?.({ type: 'seen' }, { quiet: true });
         return r;
       } catch (e) {
         if (opts?.quiet) return null;
@@ -185,8 +187,9 @@ export function App() {
         return null;
       }
     },
-    [backend],
+    [backend, phase.kind],
   );
+  const sendRef = useRef<((c: Command, o?: { quiet?: boolean }) => Promise<unknown>) | null>(null);
 
   const send = useCallback(
     async (cmd: Command, opts?: { quiet?: boolean }) => {
@@ -212,6 +215,7 @@ export function App() {
     },
     [backend],
   );
+  sendRef.current = send;
 
   async function startShift() {
     const r = await send({ type: 'startShift' });

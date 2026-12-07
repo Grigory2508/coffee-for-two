@@ -1,5 +1,5 @@
 // Команды героя, которые не требуют кофейни: покупки, инвентарь, дом, питомец, сундучки, Кубок.
-import { PET_SKINS, heroLevel, migrateHero, petNow, type HeroCommand, type HeroResult, type HeroState } from './hero.ts';
+import { PET_SKINS, cleanHeroName, heroLevel, migrateHero, petNow, type HeroCommand, type HeroResult, type HeroState } from './hero.ts';
 import { CONSUMABLES, GEAR_SLOTS, HERO_INV_CAP, invAdd, invTake, itemDef, sellPrice } from './items.ts';
 import { CONFIG, ROOM_SLOTS } from './content.ts';
 import { GameError } from './types.ts';
@@ -42,9 +42,12 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
   const h = migrateHero(structuredClone(h0));
   const r: HeroResult = { hero: h };
   switch (cmd.type) {
-    case 'heroRename':
-      h.name = String(cmd.name).slice(0, 24) || h.name;
+    case 'heroRename': {
+      const name = cleanHeroName(cmd.name);
+      if (!name) throw new GameError('bad_name');
+      h.name = name;
       break;
+    }
     case 'heroBuy': {
       const d = itemDef(cmd.id);
       if (!d || !heroCanBuy(cmd.id)) throw new GameError('bad_item');

@@ -40,6 +40,17 @@ export interface HeroPet {
 }
 
 export const PET_SKINS = 4;
+export const HERO_NAME_MAX = 20;
+
+/** Имя героя: без управляющих символов и лишних пробелов, до 20 знаков. */
+export function cleanHeroName(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, HERO_NAME_MAX)
+    .trim();
+}
 
 /** Шкалы питомца на момент at (без записи). */
 export function petNow(pet: HeroPet, at: number): HeroPet {
@@ -157,6 +168,8 @@ export function noteCafe(h: HeroState, s: CafeState | null, at: number) {
 export function injectHero(s: CafeState, h: HeroState, at = Date.now()) {
   const p = getPlayer(s, h.id);
   if (!p) return;
+  // Имя героя видят коллеги в кофейне
+  if (h.name) p.name = h.name;
   p.heroJoy = heroJoy(h, at);
   p.gear = heroBonus(h, p.role);
   p.wallet = Math.max(0, (p.wallet ?? 0) + h.wallet);

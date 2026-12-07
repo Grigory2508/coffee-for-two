@@ -1212,3 +1212,18 @@ describe('Кубок барист', () => {
     expect(h.cup.league).toBe(0);
   });
 });
+
+describe('имя героя', () => {
+  it('игрок вписывает имя сам; пустое нельзя; коллеги видят новое имя', async () => {
+    const { applyWithHero, newHero, cleanHeroName } = await import('./hero');
+    const { applyHero } = await import('./heroRules');
+    let h = newHero('b', 'Telegram', T0);
+    expect(() => applyHero(h, { type: 'heroRename', name: '   ' }, T0)).toThrow('bad_name');
+    h = applyHero(h, { type: 'heroRename', name: '  Барри   Кофейный  ' }, T0).hero;
+    expect(h.name).toBe('Барри Кофейный');
+    expect(cleanHeroName('a'.repeat(40)).length).toBe(20);
+    const s = join(fresh('manager'), 'b', T0, 'barista');
+    const r = applyWithHero(s, h, { type: 'seen' }, T0);
+    expect(getPlayer(r.res.state, 'b')!.name).toBe('Барри Кофейный');
+  });
+});

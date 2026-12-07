@@ -3247,3 +3247,5 @@ html, body { overflow-x: clip; }
 .cup-table .row { gap: 8px; }
 .cup-table .me { font-weight: 900; }
 .cup-pos { width: 18px; text-align: right; color: var(--muted); }
+.hero-name-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.hero-rename { margin: 4px 0 8px; } .hero-rename .input { min-width: 0; }
