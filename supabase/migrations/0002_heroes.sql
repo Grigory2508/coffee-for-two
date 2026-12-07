@@ -21,3 +21,7 @@ create index if not exists cup_groups_open_idx on public.cup_groups (league, clo
 
 alter table public.heroes enable row level security;
 alter table public.cup_groups enable row level security;
+
+-- Сервер ходит служебной ролью: без grant таблицы ему недоступны (см. 0004)
+grant select, insert, update, delete on public.heroes, public.cup_groups to service_role;
+grant usage, select on sequence public.cup_groups_id_seq to service_role;

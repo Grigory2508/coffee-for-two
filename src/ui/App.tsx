@@ -29,6 +29,8 @@ import { celebrationFor, CelebrateView, type Celebration } from './celebrate';
 type Tab = 'work' | 'cafe' | 'home' | 'hero' | 'top' | 'team';
 type Phase =
   | { kind: 'loading' }
+  /** Сервер не ответил: не показываем «Откройте кофейню», чтобы игрок не решил, что кофейня пропала. */
+  | { kind: 'offline'; error: string }
   | { kind: 'welcome' }
   | { kind: 'invite'; invite: Invite; peek: CafePeek | null }
   | { kind: 'pending'; invite: Invite; peek: CafePeek | null }
@@ -110,8 +112,7 @@ export function App() {
           setPhase({ kind: 'game' });
         } else setPhase({ kind: 'welcome' });
       } catch (e) {
-        toast(errorText(e));
-        setPhase({ kind: 'welcome' });
+        setPhase({ kind: 'offline', error: errorText(e) });
       }
     })();
   }, []);
@@ -292,6 +293,21 @@ export function App() {
   // ---------- экраны до игры ----------
 
   if (phase.kind === 'loading') return <div class="splash">{t('loading')}</div>;
+
+  if (phase.kind === 'offline')
+    return (
+      <div class="app offline-screen">
+        <div class="card center">
+          <div class="offline-ico">☕</div>
+          <h2>{t('offlineTitle')}</h2>
+          <p class="muted small">{t('offlineText')}</p>
+          <p class="muted tiny">{phase.error}</p>
+          <button class="btn primary wide" onClick={() => location.reload()}>
+            {t('offlineRetry')}
+          </button>
+        </div>
+      </div>
+    );
 
   if (phase.kind === 'welcome' && soloHero && hero)
     return (

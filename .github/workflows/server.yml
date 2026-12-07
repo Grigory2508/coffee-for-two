@@ -77,3 +77,7 @@ jobs:
           cat /tmp/api.json; echo
           # Без подписи Telegram функция должна ответить 401 — значит, она жива и проверяет доступ
           [ "$code" = "401" ] || { echo "::error::API ответил $code вместо 401"; exit 1; }
+          # Служебная роль видит все таблицы (миграции применены и права выданы)
+          hc=$(curl -s -o /tmp/health.json -w '%{http_code}' -X POST "https://${PROJECT_REF}.supabase.co/functions/v1/api?health=1" -H 'Content-Type: application/json' -d '{}')
+          cat /tmp/health.json; echo
+          [ "$hc" = "200" ] || { echo "::error::Таблицы недоступны серверу — примените миграции и выдайте права (см. supabase/migrations)"; exit 1; }

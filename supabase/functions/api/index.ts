@@ -186,6 +186,22 @@ Deno.serve(async (req) => {
   }
   if (req.method !== 'POST') return fail('method', {}, 405);
 
+  // Проверка здоровья для выкладки: служебная роль видит все таблицы. Без авторизации, данных не отдаёт.
+  if (new URL(req.url).searchParams.get('health') === '1') {
+    const tables = ['cafes', 'members', 'heroes', 'cup_groups', 'ad_rewards'];
+    const out: Record<string, string> = {};
+    for (const tb of tables) {
+      try {
+        await select(tb, 'select=*&limit=1');
+        out[tb] = 'ok';
+      } catch (e) {
+        out[tb] = String((e as Error).message ?? e).slice(0, 160);
+      }
+    }
+    const ok = Object.values(out).every((v) => v === 'ok');
+    return new Response(JSON.stringify({ ok, tables: out }), { status: ok ? 200 : 500, headers: { ...cors, 'Content-Type': 'application/json' } });
+  }
+
   const auth = await verifyInitData(req.headers.get('x-telegram-init-data') ?? '', BOT_TOKEN);
   if (!auth) return fail('unauthorized', {}, 401);
   const { user } = auth;
@@ -205,7 +221,13 @@ Deno.serve(async (req) => {
     switch (body.op) {
       case 'load': {
         const m = await getMember(user.id);
-        const { hero } = await loadHero(user.id, user.first_name || '');
+        // Герой не должен ронять загрузку кофейни: если с ним беда — кофейня всё равно открывается
+        const hero = await loadHero(user.id, user.first_name || '')
+          .then((r) => r.hero)
+          .catch((e) => {
+            console.error('load hero', e);
+            return null;
+          });
         if (!m) return json({ state: null, hero });
         const row = await getCafe(m.code);
         // Игрока могли убрать из кофейни (смена напарника) — тогда членство больше не действует
