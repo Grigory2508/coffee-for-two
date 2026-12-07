@@ -49,7 +49,8 @@ import { expectedCup } from '../core/assembly';
 import { LogoView } from './logo';
 import { BrandCard, ShopSheet } from './social';
 import { HallTab } from './hall';
-import { CafeArt, Coin, GuestHead, Img, StockIcon, UiIcon, WalletIcon } from './icons';
+import { CafeArt, Coin, GuestHead, Img, StockIcon, UiIcon, WalletIcon, art } from './icons';
+import { ART_RATIO } from './artSizes';
 import { describeLog, playerName, roleName, roomTitle, timeAgo, useGame } from './game';
 import { ActiveOrderCard, InspectorBanner, LevelCard, OrdersBoard, StarRow } from './orders';
 import { Avatar, CafeInventory, HeroCardSheet } from './hero';
@@ -964,12 +965,55 @@ function MenuSeg() {
   );
 }
 
+/** Где стоит техника на сцене стойки: x — центр, bottom — опора (% сцены), h — высота по классу (% высоты сцены). */
+const COUNTER_PLACE: Record<CafeSlot, { x: number; bottom: number; h: [number, number, number] }> = {
+  fridge: { x: 13, bottom: 79, h: [30, 41, 38] },
+  machine: { x: 39.5, bottom: 56.5, h: [20, 21, 23] },
+  vitrine: { x: 62.5, bottom: 56.5, h: [16, 19, 21] },
+  storage: { x: 86.5, bottom: 79, h: [26, 41, 45] },
+};
+
+/** Стойка со слотами: фон и техника нужного класса; тап по технике — к её улучшению. */
+export function CounterScene({ onSlot, active }: { onSlot?: (s: CafeSlot) => void; active?: CafeSlot | null }) {
+  const { state } = useGame();
+  return (
+    <div class="scene counter-scene">
+      <img class="counter-bg" src={art('scene-counter-back')} alt="" draggable={false} />
+      {CAFE_SLOT_ORDER.map((slot) => {
+        const lvl = slotLevel(state, slot);
+        const name = slotArt(slot, lvl);
+        const p = COUNTER_PLACE[slot];
+        const h = p.h[lvl - 1];
+        const w = h * 0.747 * (ART_RATIO[name] ?? 1);
+        return (
+          <img
+            class={`counter-eq ${active === slot ? 'on' : ''}`}
+            src={art(name)}
+            style={{ left: `${p.x}%`, top: `${p.bottom - h}%`, width: `${w}%` }}
+            alt={L(CAFE_SLOTS[slot].name)}
+            draggable={false}
+            onClick={onSlot ? () => onSlot(slot) : undefined}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 function GrowthSeg() {
   const { state, send } = useGame();
+  const [focus, setFocus] = useState<CafeSlot | null>(null);
   return (
     <>
       <div class="card">
         <div class="card-title">🏪 {t('cafeLevelsTitle')}</div>
+        <CounterScene
+          active={focus}
+          onSlot={(sl) => {
+            setFocus(sl);
+            document.querySelector(`[data-slot="${sl}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }}
+        />
         <div class="muted small">{t('cafeLevelsHint')}</div>
         {CAFE_SLOT_ORDER.map((slot) => {
           const def = CAFE_SLOTS[slot];
@@ -977,7 +1021,7 @@ function GrowthSeg() {
           const cur = def.levels[lvl - 1];
           const next = def.levels[lvl];
           return (
-            <div class="slot-row">
+            <div class={`slot-row ${focus === slot ? 'focus' : ''}`} data-slot={slot}>
               <div class="row">
                 <span class="icon"><Img name={slotArt(slot, lvl)} size={40} /></span>
                 <div class="grow">
@@ -1084,7 +1128,7 @@ function CupsCard() {
 
 function slotArt(slot: CafeSlot, lvl: number): string {
   if (slot === 'fridge') return `fridge-${lvl}`;
-  if (slot === 'storage') return 'storage';
+  if (slot === 'storage') return `storage-${lvl}`;
   return `${slot}-${lvl}`;
 }
 
