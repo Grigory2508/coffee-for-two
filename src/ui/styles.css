@@ -3249,3 +3249,9 @@ html, body { overflow-x: clip; }
 .cup-pos { width: 18px; text-align: right; color: var(--muted); }
 .hero-name-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .hero-rename { margin: 4px 0 8px; } .hero-rename .input { min-width: 0; }
+.inv-img { width: 82%; height: 82%; object-fit: contain; pointer-events: none; }
+.home-slot .inv-img { width: 44px; height: 44px; }
+.inv-cell.mini .inv-img { width: 30px; height: 30px; }
+.row-icons { display: inline-flex; gap: 4px; vertical-align: middle; }
+.row-icons .inv-img { width: 24px; height: 24px; } .row-icons .inv-ico { font-size: 18px; }
+.tag-ico { display: inline-flex; width: 20px; height: 20px; vertical-align: middle; } .tag-ico .inv-img { width: 20px; height: 20px; } .tag-ico .inv-ico { font-size: 16px; }

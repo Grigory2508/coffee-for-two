@@ -31,7 +31,7 @@ type WallPlace = { x: number; cm: number | [number, number, number]; h?: [number
 type FloorPlace = { x: number; y: number; h: [number, number, number] };
 
 /** Спрайты зала до генерации заменяем похожими из квартиры и старого декора. */
-const FALLBACK: Record<string, string> = {
+export const FALLBACK: Record<string, string> = {
   'hall-window-0': 'room-window', 'hall-window-1': 'room-window', 'hall-window-2': 'room-window',
   'hall-table-0': 'home-dining-0', 'hall-table-1': 'home-dining-1', 'hall-table-2': 'home-dining-2',
   'hall-light-0': 'decor-lamp', 'hall-light-1': 'decor-lamp', 'hall-light-2': 'decor-lamp',
@@ -41,7 +41,7 @@ const FALLBACK: Record<string, string> = {
   'hall-shelf-0': 'home-shelf-0', 'hall-shelf-1': 'home-shelf-1', 'hall-shelf-2': 'home-shelf-2',
   'hall-plant-0': 'home-plant-0', 'hall-plant-1': 'home-plant-1', 'hall-plant-2': 'home-plant-2',
 };
-const sprite = (name: string) => (ART_RATIO[name] ? name : FALLBACK[name] ?? name);
+export const sprite = (name: string) => (ART_RATIO[name] ? name : FALLBACK[name] ?? name);
 const ratio = (name: string) => ART_RATIO[sprite(name)] ?? 1;
 
 /** Предметы на задней стене: x — % ширины стены, cm — высота нижнего края от пола. */

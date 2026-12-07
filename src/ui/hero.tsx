@@ -15,7 +15,9 @@ import { SLOT_LABEL as SLOT_NAMES, type DecorSlot } from '../core/content';
 import { GameCtx, useGame } from './game';
 import { useContext } from 'preact/hooks';
 import type { Backend } from '../net/backend';
-import { WalletIcon } from './icons';
+import { WalletIcon, art } from './icons';
+import { ART_RATIO } from './artSizes';
+import { sprite } from './hall';
 import { CHEST_DAYS, streakStatus } from '../core/chests';
 import { adsAvailable, showRewardedAd } from '../net/ads';
 import { PetPortrait } from './art';
@@ -237,7 +239,7 @@ export function InventoryGrid({ cells, cap, selected, onSelect }: { cells: InvCe
           const d = itemDef(c.id);
           return (
             <button class={`inv-cell tier${d?.tier ?? 0} ${selected === c.key ? 'sel' : ''} ${c.used ? 'used' : ''}`} onClick={() => onSelect(selected === c.key ? null : c.key)} title={d ? L(d.name) : c.id}>
-              <span class="inv-ico">{d?.icon ?? '📦'}</span>
+              <ItemIcon id={c.id} />
               {c.n && c.n > 1 ? <span class="inv-n">{c.n}</span> : null}
               {c.used ? <span class="inv-used">✓</span> : null}
             </button>
@@ -356,7 +358,7 @@ function HeroHome({ hero, heroSend, wallet }: HeroProps) {
           const d = it && itemDef(it.id);
           return (
             <button class={`home-slot ${slot === sl ? 'sel' : ''} ${d ? 'filled' : ''}`} onClick={() => setSlot(slot === sl ? null : sl)}>
-              <span class="inv-ico">{d?.icon ?? '＋'}</span>
+              {it ? <ItemIcon id={it.id} /> : <span class="inv-ico">＋</span>}
               <span class="tiny">{L(SLOT_NAMES[sl as DecorSlot])}</span>
             </button>
           );
@@ -372,7 +374,7 @@ function HeroHome({ hero, heroSend, wallet }: HeroProps) {
               return (
                 <div class="row small shop-row">
                   <span class={`inv-cell mini tier${d.tier}`}>
-                    <span class="inv-ico">{d.icon}</span>
+                    <ItemIcon id={d.id} />
                   </span>
                   <span class="grow">{L(d.name)}</span>
                   {placed ? (
@@ -404,7 +406,7 @@ HERO_CARD_SECTIONS.push(({ card }) => {
   if (!ids.length) return null;
   return (
     <div class="small">
-      🏠 {t('heroHome')}: {ids.map((id) => itemDef(id)?.icon ?? '📦').join(' ')}
+      🏠 {t('heroHome')}: <span class="row-icons">{ids.map((id) => <ItemIcon id={id} />)}</span>
     </div>
   );
 });
@@ -557,7 +559,7 @@ function HeroGear({ hero, heroSend, wallet, state }: HeroProps) {
           const d = it && itemDef(it.id);
           return (
             <button class={`home-slot ${slot === sl ? 'sel' : ''} ${d ? `filled tier${d.tier}` : ''}`} onClick={() => setSlot(slot === sl ? null : sl)}>
-              <span class="inv-ico">{d?.icon ?? GEAR_SLOTS[sl].icon}</span>
+              {it ? <ItemIcon id={it.id} /> : <span class="inv-ico">{GEAR_SLOTS[sl].icon}</span>}
               <span class="tiny">{L(GEAR_SLOTS[sl].name)}</span>
             </button>
           );
@@ -576,7 +578,7 @@ function HeroGear({ hero, heroSend, wallet, state }: HeroProps) {
             return (
               <div class="row small shop-row">
                 <span class={`inv-cell mini tier${tier}`}>
-                  <span class="inv-ico">{d.icon}</span>
+                  <ItemIcon id={d.id} />
                 </span>
                 <span class="grow">
                   {L(d.name)}
@@ -630,7 +632,7 @@ HERO_CARD_SECTIONS.unshift(({ card }) => {
   if (!ids.length) return null;
   return (
     <div class="small">
-      🧥 {t('heroGear')}: {ids.map((id) => itemDef(id)?.icon ?? '📦').join(' ')}
+      🧥 {t('heroGear')}: <span class="row-icons">{ids.map((id) => <ItemIcon id={id} />)}</span>
     </div>
   );
 });
@@ -676,7 +678,7 @@ export function HeroChest({ hero, heroSend, now }: HeroProps) {
             </span>
             {(reward.items ?? []).map((id) => (
               <span class="tag">
-                {itemDef(id)?.icon} {L(itemDef(id)?.name ?? { ru: id, en: id })}
+                <span class="tag-ico"><ItemIcon id={id} /></span> {L(itemDef(id)?.name ?? { ru: id, en: id })}
               </span>
             ))}
             {reward.gems ? <span class="tag">💎 +{reward.gems}</span> : null}
@@ -822,3 +824,11 @@ export function HeroCup(props: HeroProps) {
 }
 
 HERO_SECTIONS.splice(1, 0, HeroCup);
+
+/** Картинка предмета: арт, если он нарисован (или есть похожий), иначе эмодзи. */
+export function ItemIcon({ id }: { id: string }) {
+  const d = itemDef(id);
+  const name = d?.art ? sprite(d.art) : '';
+  if (name && ART_RATIO[name]) return <img class="inv-img" src={art(name)} alt="" draggable={false} />;
+  return <span class="inv-ico">{d?.icon ?? '📦'}</span>;
+}
