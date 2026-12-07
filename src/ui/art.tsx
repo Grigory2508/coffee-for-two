@@ -32,12 +32,16 @@ export const catSprite = (mood: number) => (mood > 66 ? 'cat-happy' : mood > 33 
 export const hasCatArt = () => !!ART_RATIO['cat-happy'];
 
 /** Спрайт питомца по настроению. */
-export const petSprite = (kind: 'cat' | 'dog' | undefined, mood: number) => (kind === 'dog' ? catSprite(mood).replace('cat-', 'dog-') : catSprite(mood));
+export const petSprite = (kind: 'cat' | 'dog' | undefined, mood: number, skin = 0) => {
+  const base = catSprite(mood).replace('cat-', kind === 'dog' ? 'dog-' : 'cat-');
+  const alt = skin > 0 ? base.replace(/^(cat|dog)-/, `$1-s${skin}-`) : base;
+  return ART_RATIO[alt] ? alt : base;
+};
 
-/** Питомец: кот или собака. Окрасы пока — перекраска основного спрайта. */
+/** Питомец: кот или собака в одном из окрасов. */
 export function PetPortrait({ kind, mood, skin = 0 }: { kind?: 'cat' | 'dog'; mood: number; skin?: number }) {
-  const name = petSprite(kind, mood);
-  if (ART_RATIO[name]) return <img class={`cat-portrait pet-skin${skin}`} src={art(name)} alt="" draggable={false} />;
+  const name = petSprite(kind, mood, skin);
+  if (ART_RATIO[name]) return <img class="cat-portrait" src={art(name)} alt="" draggable={false} />;
   if (kind === 'dog')
     return (
       <span class={`pet-emoji skin${skin}`} aria-hidden="true">

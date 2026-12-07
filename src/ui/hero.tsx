@@ -466,7 +466,7 @@ function HeroPetCard({ hero, heroSend, now, wallet }: HeroProps) {
       <div class="card">
         <div class="card-title">🐾 {t('heroPet')}</div>
         <div class="muted small">{t('heroPetNone')}</div>
-        <div class="row gap" style={{ margin: '8px 0' }}>
+        <div class={`row gap wrap ${kind}`} style={{ margin: '8px 0' }}>
           <button class={`chip ${kind === 'cat' ? 'on' : ''}`} onClick={() => setKind('cat')}>
             🐈 {t('petCat')}
           </button>
@@ -477,6 +477,9 @@ function HeroPetCard({ hero, heroSend, now, wallet }: HeroProps) {
           {Array.from({ length: PET_SKINS }, (_, i) => (
             <button class={`skin-dot skin${i} ${skin === i ? 'on' : ''}`} onClick={() => setSkin(i)} aria-label={`${t('petSkin')} ${i + 1}`} />
           ))}
+        </div>
+        <div class="pet-preview">
+          <PetPortrait kind={kind} mood={90} skin={skin} />
         </div>
         <div class="row">
           <input class="input grow" value={name} maxLength={20} placeholder={t('catNamePlaceholder')} onInput={(e) => setName((e.target as HTMLInputElement).value)} />

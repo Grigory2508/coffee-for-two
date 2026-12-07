@@ -3230,7 +3230,8 @@ html, body { overflow-x: clip; }
 .pet-emoji.skin2 { filter: grayscale(1) brightness(.9); }
 .pet-emoji.skin3 { filter: hue-rotate(-25deg) saturate(1.6); }
 .skin-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--outline); padding: 0; }
-.skin-dot.skin0 { background: #e8a25a; } .skin-dot.skin1 { background: #b07a4a; } .skin-dot.skin2 { background: #8a8a8a; } .skin-dot.skin3 { background: #f2e2c4; }
+.skin-dot.skin0 { background: #e8a25a; } .skin-dot.skin1 { background: linear-gradient(90deg, #3d3a40 50%, #fff 50%); } .skin-dot.skin2 { background: repeating-linear-gradient(45deg, #a9a6a3 0 4px, #7d7976 4px 7px); } .skin-dot.skin3 { background: #f6ead6; }
+.dog .skin-dot.skin0 { background: #f0b866; } .dog .skin-dot.skin1 { background: #9a5c3a; } .dog .skin-dot.skin2 { background: linear-gradient(90deg, #3a3434 55%, #d4924a 55%); } .dog .skin-dot.skin3 { background: #fbf6ee; }
 .skin-dot.on { box-shadow: 0 0 0 3px #f0b429; }
 .gear-bonus { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .tag.capped { background: #ffd977; }
@@ -3255,10 +3256,6 @@ html, body { overflow-x: clip; }
 .row-icons { display: inline-flex; gap: 4px; vertical-align: middle; }
 .row-icons .inv-img { width: 24px; height: 24px; } .row-icons .inv-ico { font-size: 18px; }
 .tag-ico { display: inline-flex; width: 20px; height: 20px; vertical-align: middle; } .tag-ico .inv-img { width: 20px; height: 20px; } .tag-ico .inv-ico { font-size: 16px; }
-/* Окрасы питомцев до отдельного арта: перекраска основного спрайта */
-.pet-skin1 { filter: sepia(.35) saturate(.8) brightness(.78); }
-.pet-skin2 { filter: grayscale(.9) brightness(.95) contrast(1.05); }
-.pet-skin3 { filter: saturate(.35) brightness(1.18); }
 .slot-ghost { display: grid; place-items: center; opacity: .3; filter: grayscale(1); }
 /* Рамки редкости */
 .inv-cell.tier1, .home-slot.filled.tier1 { border-color: #5f9a52; box-shadow: inset 0 0 0 2px #bfe0b4; }
@@ -3269,3 +3266,4 @@ html, body { overflow-x: clip; }
 .chest-big.open { animation: chest-pop .5s ease-out; }
 @keyframes chest-bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-4px) rotate(-2deg); } }
 @keyframes chest-pop { 0% { transform: scale(.7); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.pet-preview { display: grid; place-items: center; margin: 4px 0 8px; } .pet-preview .cat-portrait { width: 110px; height: auto; }
