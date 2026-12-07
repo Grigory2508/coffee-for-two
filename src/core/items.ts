@@ -220,6 +220,7 @@ for (const slot of GEAR_ORDER) {
       price: GEAR_PRICE[tier],
       req: GEAR_HERO_LEVEL[tier] ? { hero: GEAR_HERO_LEVEL[tier] } : undefined,
       tier,
+      art: `gear-${slot}`,
     });
   }
 }

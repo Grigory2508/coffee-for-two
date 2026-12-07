@@ -559,7 +559,7 @@ function HeroGear({ hero, heroSend, wallet, state }: HeroProps) {
           const d = it && itemDef(it.id);
           return (
             <button class={`home-slot ${slot === sl ? 'sel' : ''} ${d ? `filled tier${d.tier}` : ''}`} onClick={() => setSlot(slot === sl ? null : sl)}>
-              {it ? <ItemIcon id={it.id} /> : <span class="inv-ico">{GEAR_SLOTS[sl].icon}</span>}
+              {it ? <ItemIcon id={it.id} /> : <span class="slot-ghost"><ItemIcon id={`gear:${sl}:0`} /></span>}
               <span class="tiny">{L(GEAR_SLOTS[sl].name)}</span>
             </button>
           );
