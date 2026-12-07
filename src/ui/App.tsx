@@ -18,7 +18,7 @@ import { DEFAULT_LOGO, cleanCafeName, type Logo } from '../core/content';
 import { digestFor, getPlayer, vitalsNow } from '../core/engine';
 import { lowStock } from './stock';
 import { Shift } from './Shift';
-import { HeroPanel, withHeroView } from './hero';
+import { Avatar, HeroPanel, withHeroView } from './hero';
 import type { ShiftEvent } from '../core/shiftlog';
 import { streakStatus } from '../core/chests';
 import type { HeroCommand, HeroState } from '../core/hero';
@@ -309,7 +309,16 @@ export function App() {
   if (phase.kind === 'welcome')
     return (
       <Welcome
-        onHero={hero ? () => setSoloHero(true) : undefined}
+        hero={hero}
+        onHero={async () => {
+          // Герой мог не загрузиться при старте (сеть) — пробуем ещё раз
+          if (!hero) {
+            const h = await backend.hero().catch(() => null);
+            if (!h) return toast(t('heroLoadFail'));
+            setHero(h);
+          }
+          setSoloHero(true);
+        }}
         onCreate={async (name, role, logo) => {
           try {
             const s = await backend.create(name, lang() === 'ru' ? 'Сосед Артур' : 'Neighbour Arthur', role, logo);
@@ -530,7 +539,7 @@ export function App() {
 
 // ---------- онбординг ----------
 
-function Welcome({ onCreate, toastText, onHero }: { onCreate: (name: string, role: Role, logo: Logo) => void; toastText: string | null; onHero?: () => void }) {
+function Welcome({ onCreate, toastText, onHero, hero }: { onCreate: (name: string, role: Role, logo: Logo) => void; toastText: string | null; onHero?: () => void; hero?: HeroState | null }) {
   const [name, setName] = useState(t('cafeNameDefault'));
   const [logo, setLogo] = useState<Logo>(randomLogo);
   const [role, setRole] = useState<Role>('barista');
@@ -539,12 +548,17 @@ function Welcome({ onCreate, toastText, onHero }: { onCreate: (name: string, rol
   return (
     <div class="app onboarding">
       <CafeArt />
-      {onHero && (
-        <button class="btn small solo-hero-btn" onClick={onHero}>
-          🧑‍🍳 {t('myHero')}
-        </button>
-      )}
       <div class="onb-body">
+        {onHero && (
+          <button class="hero-entry" onClick={onHero}>
+            <Avatar n={hero?.avatar} name={hero?.name || '?'} size={44} />
+            <span class="grow">
+              <b>{hero?.name || t('myHero')}</b>
+              <span class="muted small">{t('heroEntryHint')}</span>
+            </span>
+            <span class="hero-entry-go">›</span>
+          </button>
+        )}
         <h1>{t('welcomeTitle')}</h1>
         <p class="muted">{t('welcomeText')}</p>
         <label class="small">{t('cafeNameLabel')}</label>
