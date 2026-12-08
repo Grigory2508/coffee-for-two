@@ -824,7 +824,10 @@ export function HeroCup(props: HeroProps) {
               <div class={`row small ${e.id === hero.id ? 'me' : ''}`}>
                 <span class="cup-pos">{k + 1}</span>
                 <Avatar n={e.avatar} name={e.name} size={26} />
-                <span class="grow">{e.id === hero.id ? t('you') : e.name}</span>
+                <span class="grow">
+                  {e.id === hero.id ? t('you') : e.name}
+                  {e.cafe && <span class="muted tiny"> · {e.cafe}</span>}
+                </span>
                 <b>{fmtNum(e.score)}</b>
               </div>
             ))}

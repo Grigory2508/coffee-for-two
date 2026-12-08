@@ -5,7 +5,13 @@ import { getPlayer, humans, weekId } from '../core/engine';
 import type { Ratings, RatingRow } from '../net/backend';
 import { fmtNum, L, t } from '../i18n';
 import { BrandEditor, LogoView } from './logo';
-import { playerName, useGame } from './game';
+import { playerName, timeAgo, useGame } from './game';
+import type { CafeCard, CityEvent } from '../core/social';
+import { TIP_AMOUNT } from '../core/heroRules';
+import { HallScene } from './hall';
+import { Avatar } from './hero';
+import { PetPortrait } from './art';
+import { StarRow } from './orders';
 
 // ---------- вывеска ----------
 
@@ -167,13 +173,14 @@ export function ShopSheet({ onClose }: { onClose: () => void }) {
 
 // ---------- рейтинги ----------
 
-type Board = 'today' | 'week' | 'all' | 'team';
+type Board = 'today' | 'week' | 'all' | 'team' | 'city';
 
 export function RatingsTab() {
   const { state, me, backend, now } = useGame();
   const [board, setBoard] = useState<Board>('week');
   const [data, setData] = useState<Ratings | null>(null);
   const [error, setError] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     backend
@@ -190,6 +197,7 @@ export function RatingsTab() {
     ['week', t('topWeek')],
     ['all', t('topAll')],
     ['team', t('topTeam')],
+    ['city', t('cityTab')],
   ];
 
   return (
@@ -204,11 +212,14 @@ export function RatingsTab() {
       <div class="muted small">{t(`topHint_${board}`)}</div>
       {board === 'team' ? (
         <TeamBoard />
+      ) : board === 'city' ? (
+        <CityFeed onOpen={setOpen} />
       ) : !data ? (
         <div class="card muted center">{error ? t('err_network') : '…'}</div>
       ) : (
-        <BoardList rows={data[board]} meCode={state.code} />
+        <BoardList rows={data[board]} meCode={state.code} onOpen={setOpen} />
       )}
+      {open && <CafeCardSheet code={open} onClose={() => setOpen(null)} />}
     </div>
   );
 
@@ -235,7 +246,7 @@ export function RatingsTab() {
   }
 }
 
-function BoardList({ rows, meCode }: { rows: RatingRow[]; meCode: string }) {
+function BoardList({ rows, meCode, onOpen }: { rows: RatingRow[]; meCode: string; onOpen: (code: string) => void }) {
   const youAt = rows.findIndex((r) => r.code === meCode || r.you);
   const shown = rows.filter((_, i) => i < 10 || Math.abs(i - youAt) <= 1);
   return (
@@ -248,7 +259,7 @@ function BoardList({ rows, meCode }: { rows: RatingRow[]; meCode: string }) {
           return (
             <>
               {gap && <li class="top-gap">⋯</li>}
-              <li class={you ? 'you' : ''}>
+              <li class={`${you ? 'you' : ''} clickable`} onClick={() => onOpen(r.code)}>
                 <span class="place">{i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span>
                 {r.logo ? <LogoView logo={r.logo} size={26} /> : <span class="logo-ph" />}
                 <span class="grow">
@@ -264,6 +275,131 @@ function BoardList({ rows, meCode }: { rows: RatingRow[]; meCode: string }) {
         {!rows.length && <li class="muted">—</li>}
       </ol>
       {youAt > 0 && <div class="muted small center">{t('toNextPlace', { n: rows[youAt - 1].points - rows[youAt].points + 1 })}</div>}
+    </div>
+  );
+}
+
+/** Лента «Город»: открытия, новые уровни, Кубок дня. */
+function CityFeed({ onOpen }: { onOpen: (code: string) => void }) {
+  const { backend, now } = useGame();
+  const [events, setEvents] = useState<CityEvent[] | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    backend
+      .city()
+      .then(setEvents)
+      .catch(() => setError(true));
+  }, []);
+  if (!events) return <div class="card muted center">{error ? t('err_network') : '…'}</div>;
+  if (!events.length) return <div class="card muted center">{t('cityEmpty')}</div>;
+  const icon = { opened: '🎉', level_up: '⭐', cup_day: '🏆', week_top: '👑' } as const;
+  return (
+    <div class="card city-feed">
+      {events.map((e) => (
+        <div class={`city-row ${e.code ? 'clickable' : ''}`} onClick={e.code ? () => onOpen(e.code!) : undefined}>
+          <span class="city-ico">{icon[e.kind]}</span>
+          <span class="grow small">{t(`city_${e.kind}`, { cafe: e.cafe, level: e.level ?? 0, who: e.who ?? '', score: fmtNum(e.score ?? 0) })}</span>
+          <span class="muted tiny">{timeAgo(now, e.at)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Карточка кофейни из рейтинга: вывеска, уровень, зал, команда, питомец; лайк и чаевые. */
+export function CafeCardSheet({ code, onClose }: { code: string; onClose: () => void }) {
+  const { backend, state, hero, heroSend } = useGame();
+  const [card, setCard] = useState<CafeCard | null | undefined>(undefined);
+  const [bump, setBump] = useState({ likes: 0, tips: 0 });
+  useEffect(() => {
+    backend
+      .cafeCard(code)
+      .then(setCard)
+      .catch(() => setCard(null));
+  }, [code]);
+  const today = new Date().toISOString().slice(0, 10);
+  const social = hero?.social?.day === today ? hero.social : { liked: [] as string[], tipped: [] as string[] };
+  const liked = social.liked.includes(code);
+  const tipped = social.tipped.includes(code);
+  const yours = state?.code === code;
+  return (
+    <div class="sheet-bg" onClick={onClose}>
+      <div class="sheet cafe-card" onClick={(e) => e.stopPropagation()}>
+        <div class="sheet-grip" />
+        {card === undefined ? (
+          <div class="muted center">…</div>
+        ) : card === null ? (
+          <div class="muted center">{t('err_network')}</div>
+        ) : (
+          <>
+            <div class="cafe-card-head">
+              <LogoView logo={card.logo} size={64} />
+              <div class="grow">
+                <b class="cafe-card-name">{card.name}</b>
+                <div class="row gap small">
+                  <StarRow n={card.level} size={14} /> <span class="muted">{t('cardLevel', { n: card.level })}</span>
+                </div>
+                <div class="muted small">
+                  {card.rating > 0 ? `${t('cardRating', { r: card.rating.toFixed(1) })} · ` : ''}
+                  {t('cardPoints', { n: fmtNum(card.points) })}
+                </div>
+              </div>
+            </div>
+            <div class="cafe-card-hall">
+              <HallScene placed={card.hall as never} wall={card.wall} floor={card.floor} name={card.name} />
+            </div>
+            <div class="cafe-card-team">
+              <span class="muted small">{t('cardTeam')}</span>
+              <div class="row gap wrap">
+                {card.team.map((m) => (
+                  <span class="team-chip">
+                    <Avatar n={m.avatar} name={m.name} size={30} />
+                    <span class="small">{m.name}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+            {card.pet && (
+              <div class="row gap small cafe-card-pet">
+                <span class="pet-mini">
+                  <PetPortrait kind={card.pet.kind} mood={card.pet.mood} skin={card.pet.skin} />
+                </span>
+                <span>{card.pet.name}</span>
+              </div>
+            )}
+            {yours ? (
+              <div class="muted small center">{t('cardYours')}</div>
+            ) : (
+              <div class="row gap cafe-card-actions">
+                <button
+                  class={`btn ${liked ? 'ghost' : 'primary'} grow`}
+                  disabled={liked}
+                  aria-label={t('cardLike')}
+                  onClick={async () => {
+                    if (await heroSend({ type: 'heroLike', code })) setBump((b) => ({ ...b, likes: b.likes + 1 }));
+                  }}
+                >
+                  ❤️ {fmtNum(card.likes + bump.likes)} {liked ? '✓' : ''}
+                </button>
+                <button
+                  class="btn grow"
+                  aria-label={t('cardTip', { n: TIP_AMOUNT })}
+                  disabled={tipped || (hero?.wallet ?? 0) < TIP_AMOUNT}
+                  onClick={async () => {
+                    if (await heroSend({ type: 'heroTip', code })) setBump((b) => ({ ...b, tips: b.tips + TIP_AMOUNT }));
+                  }}
+                >
+                  🪙 {tipped ? '✓' : `+${TIP_AMOUNT}`}
+                </button>
+              </div>
+            )}
+            {!yours && <div class="muted tiny center">{t('cardSocialHint', { n: TIP_AMOUNT })}</div>}
+          </>
+        )}
+        <button class="btn wide" onClick={onClose}>
+          {t('close')}
+        </button>
+      </div>
     </div>
   );
 }

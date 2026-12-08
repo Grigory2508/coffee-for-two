@@ -3309,3 +3309,20 @@ button.hero-ava img { border-radius: 50%; }
 .inv-cell.used > .inv-img, .inv-cell.used > .inv-ico { opacity: .55; }
 .inv-cell.mini { width: 34px; height: 34px; aspect-ratio: auto; }
 .inv-actions > .grow { flex: 1 0 100%; }
+/* ---------- рейтинг: карточка кофейни и лента ---------- */
+.top li.clickable { cursor: pointer; }
+.city-feed { display: grid; gap: 2px; }
+.city-row { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px dashed var(--line, #e2d3bd); }
+.city-row:last-child { border-bottom: 0; }
+.city-row.clickable { cursor: pointer; }
+.city-ico { font-size: 18px; width: 24px; text-align: center; }
+.cafe-card { max-height: 88vh; overflow: auto; }
+.cafe-card-head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.cafe-card-name { font-size: 19px; }
+.cafe-card-hall { border-radius: 14px; overflow: hidden; border: 3px solid var(--outline); margin-bottom: 10px; pointer-events: none; }
+.cafe-card-team { display: grid; gap: 6px; margin-bottom: 8px; }
+.team-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 2px; border-radius: 20px; border: 2px solid var(--outline); background: var(--paper); }
+.team-chip .hero-ava { border-width: 2px; }
+.cafe-card-pet { align-items: center; margin-bottom: 10px; }
+.pet-mini .cat-portrait, .pet-mini .pet-emoji { width: 44px; height: 44px; font-size: 30px; }
+.cafe-card-actions { margin-bottom: 8px; }

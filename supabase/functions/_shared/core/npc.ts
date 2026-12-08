@@ -2,7 +2,7 @@
 // Их состояние не хранится — оно целиком выводится из профиля и времени (детерминированно),
 // поэтому сервер и клиент видят одно и то же, а нагрузки и расписаний нет.
 // Калибровка: самый активный живой игрок выходит в тройку недели за 2–3 недели.
-import { CAFE_SLOT_ORDER, HALL_ITEMS, HALL_SLOTS, LOGO_COLORS, LOGO_DECOS, LOGO_FONTS, LOGO_FRAMES, LOGO_ICONS, LOGO_SHAPES, type CafeSlot, type Logo } from './content.ts';
+import { CAFE_SLOT_ORDER, HALL_FLOORS, HALL_ITEMS, HALL_SLOTS, HALL_WALLS, LOGO_COLORS, LOGO_DECOS, LOGO_FONTS, LOGO_FRAMES, LOGO_ICONS, LOGO_SHAPES, type CafeSlot, type Logo } from './content.ts';
 import { dayKey, weekId } from './engine.ts';
 import { LEVELS } from './orders.ts';
 import { hashString, mulberry32 } from './rng.ts';
@@ -279,7 +279,7 @@ function shift(s: NpcState, p: NpcProfile, at: number, rnd: () => number) {
   s.shifts++;
   s.money += NET_PER_SHIFT[s.level - 1] * NET_KEEP * (0.6 + 0.4 * avg);
   // Рейтинг тянется к качеству смен: у профи к 4,8–5, у новичков к 4
-  const target = Math.min(5, 3.4 + 1.75 * p.skill + (avg - 0.75));
+  const target = Math.min(4.92, 3.4 + 1.75 * p.skill + (avg - 0.75));
   s.rating += (target - s.rating) * 0.08;
   // Переход на уровень: деньги, рейтинг и экзамен (шанс — мастерство)
   if (s.level < LEVELS.length && at >= s.retryAt) {
@@ -317,6 +317,8 @@ export interface CafeCard {
   points: number;
   team: { name: string; avatar?: number; role: 'barista' | 'manager' }[];
   hall: Record<string, string>;
+  wall: string;
+  floor: string;
   levels: Record<CafeSlot, number>;
   pet: { kind: 'cat' | 'dog'; skin: number; name: string; mood: number } | null;
   likes: number;
@@ -334,7 +336,7 @@ export function npcCard(p: NpcProfile, at: number): CafeCard {
     const opts = HALL_ITEMS.filter((h) => h.slot === slot && h.tier <= maxTier);
     if (!opts.length) continue;
     // Чем выше уровень, тем больше мест занято
-    if (rnd() > 0.35 + 0.13 * s.level) continue;
+    if (rnd() > 0.5 + 0.12 * s.level) continue;
     hall[slot] = opts[Math.floor(rnd() * opts.length)].id;
   }
   const levels = Object.fromEntries(CAFE_SLOT_ORDER.map((sl) => [sl, Math.max(1, Math.min(3, Math.round(s.level * 0.6 + rnd() * 0.8)))])) as Record<CafeSlot, number>;
@@ -350,6 +352,8 @@ export function npcCard(p: NpcProfile, at: number): CafeCard {
     points: s.all,
     team,
     hall,
+    wall: HALL_WALLS[Math.floor(rnd() * HALL_WALLS.length)].id,
+    floor: HALL_FLOORS[Math.floor(rnd() * HALL_FLOORS.length)].id,
     levels,
     pet: p.pet ? { ...p.pet, mood: 55 + Math.round(mulberry32(hashString(`${p.code}:${dayKey(at)}`))() * 45) } : null,
     likes: Math.floor(days * (0.4 + likeRnd() * 1.2) * (p.persona === 'pro' ? 2.2 : 1)),

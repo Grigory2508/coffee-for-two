@@ -90,6 +90,8 @@ export function realCard(s: CafeState): CafeCard {
     points: s.stats.points ?? 0,
     team: s.players.map((p) => ({ name: p.name, avatar: p.avatar, role: p.role })),
     hall,
+    wall: s.hall.wall,
+    floor: s.hall.floor,
     levels: Object.fromEntries(CAFE_SLOT_ORDER.map((sl) => [sl, slotLevel(s, sl)])) as CafeCard['levels'],
     pet: s.cat ? { kind: s.cat.kind ?? 'cat', skin: 0, name: s.cat.name, mood: s.cat.mood } : null,
     likes: s.social?.likes ?? 0,
