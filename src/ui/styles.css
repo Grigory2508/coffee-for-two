@@ -3293,3 +3293,19 @@ button.hero-ava img { border-radius: 50%; }
 .hero-home-card .room-scene, .hero-home-card .scene { margin-bottom: 8px; }
 .offline-screen { min-height: 100vh; display: grid; place-items: center; padding: calc(var(--safe-top) + var(--content-top) + 16px) 16px 16px; }
 .offline-ico { font-size: 48px; }
+
+/* Инвентарь: ячейки строго квадратные, картинка вписывается внутрь, не растягивая ряд */
+.inv-cell { display: block; overflow: hidden; height: auto; min-width: 0; background: #fff8ec; box-shadow: none; border-color: var(--outline); }
+.inv-cell > .inv-img { position: absolute; left: 10%; top: 10%; width: 80%; height: 80%; object-fit: contain; }
+.inv-cell > .inv-ico { position: absolute; inset: 0; display: grid; place-items: center; }
+.inv-cell.empty { opacity: 1; background: rgba(255, 248, 236, .5); border: 2px dashed #cdb89c; }
+.inv-cell.tier1, .inv-cell.tier2 { background: #fff8ec; border-color: var(--outline); box-shadow: none; }
+.inv-cell.tier1::after, .inv-cell.tier2::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; }
+.inv-cell.tier1::after { background: #7fbf6e; }
+.inv-cell.tier2::after { background: #a77fd6; }
+.inv-cell.sel { box-shadow: 0 0 0 3px #f0b429; }
+.inv-cell .inv-n, .inv-cell .inv-used { z-index: 1; }
+.inv-cell.used { opacity: 1; }
+.inv-cell.used > .inv-img, .inv-cell.used > .inv-ico { opacity: .55; }
+.inv-cell.mini { width: 34px; height: 34px; aspect-ratio: auto; }
+.inv-actions > .grow { flex: 1 0 100%; }
