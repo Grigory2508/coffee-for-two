@@ -190,6 +190,8 @@ export type LogKind =
   | 'level_requested'
   | 'level_up'
   | 'level_failed'
+  | 'neighbor_like'
+  | 'neighbor_tip'
   | 'item_sold'
   | 'item_gifted';
 
@@ -259,6 +261,8 @@ export interface CafeState {
   };
   /** Квартира: hall, kitchen и bed:<playerId>. */
   home: { rooms: Record<string, HomeRoom> };
+  /** Лайки и чаевые от других кофеен. */
+  social?: { likes: number; tips: number };
   cat: null | {
     name: string;
     /** Питомец кофейни: кот или собака. */
@@ -324,6 +328,8 @@ export type Command =
   | { type: 'sellItem'; id: string }
   | { type: 'giftItem'; uid: string }
   | { type: 'receiveItem'; id: string }
+  | { type: 'neighborLike'; from: string }
+  | { type: 'neighborTip'; from: string; amount: number }
   | { type: 'useItem'; uid: string }
   | { type: 'drinkEnergy'; amount: number }
   | { type: 'transferToBudget'; amount: number }

@@ -1305,6 +1305,25 @@ export function apply(state: CafeState, env: CommandEnvelope): ApplyResult {
     return out;
   }
 
+  if (cmd.type === 'neighborLike' || cmd.type === 'neighborTip') {
+    // Лайк и чаевые от другой кофейни — только сервер (после проверки лимита и списания с героя)
+    if (actor !== 'system') throw new GameError('forbidden');
+    syncAll(s, at);
+    s.social = s.social ?? { likes: 0, tips: 0 };
+    const from = String(cmd.from ?? '').slice(0, 40);
+    if (cmd.type === 'neighborLike') {
+      s.social.likes++;
+      addLog(s, at, 'system', 'neighbor_like', { name: from });
+    } else {
+      const amount = Math.max(0, Math.min(100, Math.floor(Number(cmd.amount) || 0)));
+      s.social.tips += amount;
+      s.money += amount;
+      addLog(s, at, 'system', 'neighbor_tip', { name: from, amount });
+    }
+    bump(s, at);
+    return out;
+  }
+
   const p = getPlayer(s, actor);
   if (!p || p.isNpc) throw new GameError('not_member');
   if (MANAGER_COMMANDS.has(cmd.type)) {

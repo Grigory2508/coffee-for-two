@@ -28,6 +28,8 @@ export function heroCanBuy(id: string): boolean {
 }
 
 export const HOME_SLOTS: string[] = ROOM_SLOTS.bedroom;
+/** Чаевые соседней кофейне из личного кошелька. */
+export const TIP_AMOUNT = 20;
 
 function requireWallet(h: HeroState, n: number) {
   if (h.wallet < n) throw new GameError('no_wallet');
@@ -52,6 +54,22 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
       const n = Math.floor(Number(cmd.n));
       if (!(n >= 0 && n <= AVATARS)) throw new GameError('bad_command');
       h.avatar = n;
+      break;
+    }
+    case 'heroLike':
+    case 'heroTip': {
+      const code = String(cmd.code ?? '').slice(0, 16);
+      if (!code) throw new GameError('bad_command');
+      if (h.cafes.some((c) => c.code === code && !c.to)) throw new GameError('own_cafe');
+      const day = new Date(at).toISOString().slice(0, 10);
+      if (h.social?.day !== day) h.social = { day, liked: [], tipped: [] };
+      const list = cmd.type === 'heroLike' ? h.social.liked : h.social.tipped;
+      if (list.includes(code)) throw new GameError('already_today');
+      if (cmd.type === 'heroTip') {
+        requireWallet(h, TIP_AMOUNT);
+        h.wallet -= TIP_AMOUNT;
+      }
+      list.push(code);
       break;
     }
     case 'heroBuy': {
@@ -173,7 +191,7 @@ export function applyHero(h0: HeroState, cmd: HeroCommand, at: number): HeroResu
       const plan = cupPlan(a.seed, a.startedAt);
       const sc = late ? { score: 0, served: 0, wrong: 0, left: CUP_GUESTS, ok: false } : cupScore(plan, cmd.log);
       const rivals = (cmd.rivals ?? []).filter((x) => x.id !== h.id);
-      const table = cupTable(a.seed, h.cup.league, [...rivals, { id: h.id, name: h.name, score: sc.score, avatar: h.avatar }]);
+      const table = cupTable(a.seed, h.cup.league, [...rivals, { id: h.id, name: h.name, score: sc.score, avatar: h.avatar, cafe: h.cafes.find((c) => !c.to)?.name }]);
       const place = table.findIndex((x) => x.id === h.id) + 1;
       const money = cupReward(place, h.cup.league);
       h.wallet += money;

@@ -1,10 +1,9 @@
-import { FAKE_CAFES, LOGO_COLORS, LOGO_ICONS, LOGO_SHAPES, type Logo, type Role } from '../core/content';
-import { dayKey, weekId } from '../core/engine';
-import { hashString, mulberry32 } from '../core/rng';
+import { type Logo, type Role } from '../core/content';
+import { activeReal, cityFeed, mergeBoards, npcCardByCode, realCard, type CafeCard, type CityEvent, type RealRow } from '../core/social';
 import { apply, createCafe, migrate, type ApplyResult } from '../core/engine';
 import { peekOf, type CafePeek } from '../core/peek';
 import { applyWithHero, heroCard, migrateHero, newHero, noteCafe, type HeroCard, type HeroCommand, type HeroResult, type HeroState } from '../core/hero';
-import { applyHero } from '../core/heroRules';
+import { TIP_AMOUNT, applyHero } from '../core/heroRules';
 import { GameError, type CafeState, type Command } from '../core/types';
 import { now } from '../platform/clock';
 import { config } from '../platform/config';
@@ -33,6 +32,10 @@ export interface Backend {
   leave(): Promise<void>;
   /** Рейтинги кофеен: сегодня, неделя, всё время. */
   ratings(): Promise<Ratings>;
+  /** Карточка любой кофейни из рейтинга. */
+  cafeCard(code: string): Promise<CafeCard | null>;
+  /** Лента «Город». */
+  city(): Promise<CityEvent[]>;
   /** Купить пачку самоцветов за Stars. Возвращает статус оплаты. */
   buyGems(pack: string): Promise<'paid' | 'cancelled' | 'failed' | 'pending'>;
 }
@@ -153,9 +156,50 @@ export class LocalBackend implements Backend {
   }
 
   async heroSend(cmd: HeroCommand) {
+    if ((cmd.type === 'heroLike' || cmd.type === 'heroTip') && this.read(cmd.code)?.players.some((p) => p.id === this.me.id)) throw new GameError('own_cafe');
     const r = applyHero(await this.hero(), cmd, now());
     this.writeHero(r.hero);
+    // Лайк и чаевые живой кофейне — системной командой в её состояние
+    if (cmd.type === 'heroLike' || cmd.type === 'heroTip') {
+      const target = this.read(cmd.code);
+      if (target) {
+        const res = apply(target, { actor: 'system', at: now(), cmd: cmd.type === 'heroLike' ? { type: 'neighborLike', from: r.hero.name } : { type: 'neighborTip', from: r.hero.name, amount: TIP_AMOUNT } });
+        this.write(res.state);
+      }
+    }
     return r;
+  }
+
+  /** Все кофейни в этом браузере (для рейтинга и ленты без сервера). */
+  private allCafes(): CafeState[] {
+    const out: CafeState[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith('cft:cafe:')) continue;
+      const st = this.read(k.slice('cft:cafe:'.length));
+      if (st) out.push(st);
+    }
+    return out;
+  }
+
+  async cafeCard(code: string) {
+    const at = now();
+    const npc = npcCardByCode(code, at);
+    if (npc) return npc;
+    const st = this.read(code);
+    return st ? realCard(st) : null;
+  }
+
+  async city() {
+    const at = now();
+    const cafes = this.allCafes();
+    const rows = cafes.map(realRow);
+    return cityFeed(
+      at,
+      cafes.map((c) => ({ code: c.code, name: c.name, createdAt: c.createdAt, levelUp: c.levelUp?.last ? { at: c.levelUp.last.at, pass: c.levelUp.last.pass, level: c.levelUp.last.level } : null })),
+      activeReal(rows, at),
+      null,
+    );
   }
 
   async heroCard(player: string) {
@@ -244,10 +288,8 @@ export class LocalBackend implements Backend {
   }
 
   async ratings() {
-    // Без сервера соседи — сгенерированные кофейни (как раньше в лиге недели)
-    const code = this.myCode();
-    const s = code ? this.read(code) : null;
-    return localRatings(s, now());
+    // Без сервера: кофейни этого браузера + соседи
+    return mergeBoards(this.allCafes().map(realRow), now(), this.myCode());
   }
 
   async buyGems(pack: string) {
@@ -257,26 +299,9 @@ export class LocalBackend implements Backend {
   }
 }
 
-function localRatings(s: CafeState | null, at: number): Ratings {
-  const make = (seedKey: string, scale: number, own: number): RatingRow[] => {
-    const rnd = mulberry32(hashString(seedKey));
-    const rows: RatingRow[] = FAKE_CAFES.slice(0, 14).map((name, i) => ({
-      code: `fake${i}`,
-      name,
-      logo: { shape: Math.floor(rnd() * LOGO_SHAPES.length), bg: Math.floor(rnd() * LOGO_COLORS.length), fg: 6, icon: [0, 1, 2, 7, 9, 10, 11, 17, 18, 19][Math.floor(rnd() * 10)] % LOGO_ICONS.length, text: '', frame: 1 },
-      points: Math.round((0.1 + rnd()) * scale),
-      you: false,
-    }));
-    if (s) rows.push({ code: s.code, name: s.name, logo: s.logo, points: own, you: true });
-    return rows.sort((a, b) => b.points - a.points);
-  };
-  const day = dayKey(at);
-  const wk = weekId(at);
-  return {
-    today: make(`d:${day}`, 120, s && s.today?.day === day ? s.today.points : 0),
-    week: make(`w:${wk}`, 600, s && s.week.id === wk ? s.week.points : 0),
-    all: make('all', 4000, s?.stats.points ?? 0),
-  };
+/** Живая кофейня → строка рейтинга. */
+function realRow(c: CafeState): RealRow {
+  return { code: c.code, name: c.name, logo: c.logo, today: c.today ?? null, weekId: c.week.id, week: c.week.points, all: c.stats.points ?? 0 };
 }
 
 // ---------- серверный режим: Supabase Edge Function (supabase/functions/api) ----------
@@ -378,6 +403,16 @@ export class RemoteBackend implements Backend {
 
   async ratings() {
     return this.call<Ratings>({ op: 'ratings' });
+  }
+
+  async cafeCard(code: string) {
+    const r = await this.call<{ card: CafeCard | null }>({ op: 'cafeCard', code });
+    return r.card;
+  }
+
+  async city() {
+    const r = await this.call<{ events: CityEvent[] }>({ op: 'city' });
+    return r.events;
   }
 
   async buyGems(pack: string) {

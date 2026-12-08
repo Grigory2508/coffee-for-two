@@ -10,8 +10,10 @@ import { GameError, type CafeState, type Command, type Player } from '../_shared
 import { peekOf } from '../_shared/core/peek.ts';
 import { GEM_PACKS, type Logo, type Role } from '../_shared/core/content.ts';
 import { insert, remove, select, update } from '../_shared/db.ts';
-import { CUP_GROUP, type CupEntry } from '../_shared/core/cup.ts';
-import { rollWeek } from '../_shared/core/heroRules.ts';
+import { CUP_GROUP, cupTable, type CupEntry } from '../_shared/core/cup.ts';
+import { TIP_AMOUNT, rollWeek } from '../_shared/core/heroRules.ts';
+import { activeReal, cityFeed, mergeBoards, npcCardByCode, realCard, type RealRow } from '../_shared/core/social.ts';
+import { isNpcCode } from '../_shared/core/npc.ts';
 import { botApi, verifyInitData } from '../_shared/telegram.ts';
 
 const BOT_TOKEN = Deno.env.get('BOT_TOKEN')!;
@@ -123,33 +125,43 @@ interface RatingDbRow {
   today: { day: string; points: number } | null;
   points: number | null;
   logo: Logo | null;
+  created_at: string;
+  lvl: { at: number; pass: boolean; level: number } | null;
 }
 
-/** Рейтинги считаем по таблице кофеен (пока кофеен немного — берём до 1000 недавних и сортируем здесь). */
-async function ratings(myCode: string | null) {
-  const rows = await select<RatingDbRow>(
+/** Живые кофейни для рейтингов и ленты (пока кофеен немного — до 1000 недавних). */
+async function realCafes(): Promise<RatingDbRow[]> {
+  return select<RatingDbRow>(
     'cafes',
-    'select=code,name,week_id,week_points,today:state->today,points:state->stats->points,logo:state->logo&order=updated_at.desc&limit=1000',
+    'select=code,name,week_id,week_points,created_at,today:state->today,points:state->stats->points,logo:state->logo,lvl:state->levelUp->last&order=updated_at.desc&limit=1000',
   );
+}
+
+const toReal = (r: RatingDbRow): RealRow => ({ code: r.code, name: r.name, logo: r.logo, today: r.today, weekId: r.week_id, week: r.week_points, all: r.points ?? r.week_points ?? 0 });
+
+/** Рейтинги: живые кофейни + соседи (вперемешку, по очкам). */
+async function ratings(myCode: string | null) {
+  return mergeBoards((await realCafes()).map(toReal), Date.now(), myCode);
+}
+
+/** Лента «Город»: открытия, новые уровни, лучший результат Кубка дня. */
+async function city() {
   const now = Date.now();
-  const day = dayKey(now);
-  const wk = weekId(now);
-  const board = (pts: (r: RatingDbRow) => number) =>
-    rows
-      .map((r) => ({ code: r.code, name: r.name, logo: r.logo, points: pts(r), you: r.code === myCode }))
-      .filter((r) => r.points > 0 || r.you)
-      .sort((a, b) => b.points - a.points)
-      .slice(0, 100)
-      .concat([]);
-  const withMe = (list: ReturnType<typeof board>, pts: (r: RatingDbRow) => number) => {
-    if (!myCode || list.some((r) => r.you)) return list;
-    const mine = rows.find((r) => r.code === myCode);
-    return mine ? [...list, { code: mine.code, name: mine.name, logo: mine.logo, points: pts(mine), you: true }] : list;
-  };
-  const today = (r: RatingDbRow) => (r.today?.day === day ? r.today.points : 0);
-  const week = (r: RatingDbRow) => (r.week_id === wk ? r.week_points : 0);
-  const all = (r: RatingDbRow) => r.points ?? r.week_points ?? 0;
-  return { today: withMe(board(today), today), week: withMe(board(week), week), all: withMe(board(all), all) };
+  const rows = await realCafes();
+  const dayStart = new Date(dayKey(now)).getTime();
+  const groups = await select<CupGroupRow>('cup_groups', `created_at=gte.${new Date(dayStart).toISOString()}&select=*&limit=200`).catch(() => []);
+  let best: { who: string; cafe: string; score: number; at: number } | null = null;
+  for (const g of groups) {
+    for (const e of cupTable(g.seed, g.league, g.results)) {
+      if (!best || e.score > best.score) best = { who: e.name, cafe: e.cafe ?? '', score: e.score, at: new Date(g.created_at).getTime() };
+    }
+  }
+  return cityFeed(
+    now,
+    rows.map((r) => ({ code: r.code, name: r.name, createdAt: new Date(r.created_at).getTime(), levelUp: r.lvl })),
+    activeReal(rows.map(toReal), now),
+    best,
+  );
 }
 
 interface CupGroupRow {
@@ -352,10 +364,18 @@ Deno.serve(async (req) => {
             group = (await select<CupGroupRow>('cup_groups', `id=eq.${Number(hero.cup.active.group)}&select=*`))[0] ?? null;
             cmd.rivals = (group?.results ?? []).filter((x) => x.id !== actor);
           }
+          if ((cmd.type === 'heroLike' || cmd.type === 'heroTip') && (await getMember(user.id))?.code === cmd.code) return fail('own_cafe');
           const r = applyHero(hero, cmd, now);
           if (await saveHero(user.id, r.hero, version)) {
+            // Лайк и чаевые живой кофейне — системной командой (соседям ничего писать не нужно)
+            if ((cmd.type === 'heroLike' || cmd.type === 'heroTip') && !isNpcCode(cmd.code)) {
+              const target = await getCafe(cmd.code);
+              if (target) {
+                await applyCommand(cmd.code, 'system', cmd.type === 'heroLike' ? { type: 'neighborLike', from: r.hero.name } : { type: 'neighborTip', from: r.hero.name, amount: TIP_AMOUNT }).catch((e) => console.error('neighbor', e));
+              }
+            }
             if (cmd.type === 'cupFinish' && group && r.cup) {
-              const results = [...group.results.filter((x) => x.id !== actor), { id: actor, name: r.hero.name, score: r.cup.score ?? 0, avatar: r.hero.avatar }];
+              const results = [...group.results.filter((x) => x.id !== actor), { id: actor, name: r.hero.name, score: r.cup.score ?? 0, avatar: r.hero.avatar, cafe: r.hero.cafes.find((c) => !c.to)?.name }];
               await update('cup_groups', `id=eq.${group.id}`, { results, closed: results.length >= CUP_GROUP });
             }
             return json(r);
@@ -374,6 +394,15 @@ Deno.serve(async (req) => {
         const m = await getMember(user.id);
         return json(await ratings(m?.code ?? null));
       }
+      case 'cafeCard': {
+        const code = String(body.code ?? '').slice(0, 16);
+        const npc = npcCardByCode(code, Date.now());
+        if (npc) return json({ card: npc });
+        const row = await getCafe(code);
+        return json({ card: row ? realCard(row.state) : null });
+      }
+      case 'city':
+        return json({ events: await city() });
       case 'invoice': {
         // Пачка самоцветов за Telegram Stars: счёт создаёт бот, начисление — в вебхуке после successful_payment
         const pack = GEM_PACKS.find((x) => x.id === body.pack);

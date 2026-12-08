@@ -112,6 +112,8 @@ export interface HeroState {
   cup: { nextAt: number; league: number; week: string; best: number[]; groupSeq?: number; active?: { group: string; seed: number; startedAt: number } };
   /** Активный бафф на ближайшую смену. */
   buff?: { id: string; until?: number };
+  /** Лайки и чаевые другим кофейням сегодня (по одному на кофейню в день). */
+  social?: { day: string; liked: string[]; tipped: string[] };
   /** Самоцветы из сундучков: попадают игроку при следующем действии в кофейне. */
   gemsPending?: number;
   cafes: HeroCafe[];
@@ -335,6 +337,8 @@ export function heroCard(h: HeroState): HeroCard {
 export type HeroCommand =
   | { type: 'heroRename'; name: string }
   | { type: 'heroAvatar'; n: number }
+  | { type: 'heroLike'; code: string }
+  | { type: 'heroTip'; code: string }
   | { type: 'heroBuy'; id: string }
   | { type: 'heroSell'; uid: string }
   | { type: 'heroEquip'; uid: string }

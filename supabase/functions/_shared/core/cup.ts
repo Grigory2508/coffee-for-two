@@ -7,6 +7,7 @@ import { mulberry32 } from './rng.ts';
 import { verifyShiftLog, type MachineFx, type ShiftEvent } from './shiftlog.ts';
 import type { ShiftGuest, ShiftPlan } from './types.ts';
 import { shiftSegments, waveArrivals } from './engine.ts';
+import { npcCupHeroes } from './npc.ts';
 
 export const CUP_GUESTS = 7;
 export const CUP_GROUP = 20;
@@ -62,7 +63,8 @@ export function cupScore(plan: ShiftPlan, log: ShiftEvent[]): { score: number; s
   return { score: chk.ok ? score : 0, served, wrong, left, ok: chk.ok };
 }
 
-const BOT_NAMES = ['Аня', 'Миша', 'Лиза', 'Тимур', 'Оля', 'Саша', 'Дима', 'Катя', 'Ваня', 'Нина', 'Гоша', 'Вера', 'Рома', 'Юля', 'Артём', 'Соня', 'Лёва', 'Маша', 'Костя', 'Зоя', 'Эрик', 'Ася'];
+/** Старые имена ботов (до кофеен-соседей). */
+export const BOT_NAMES = ['Аня', 'Миша', 'Лиза', 'Тимур', 'Оля', 'Саша', 'Дима', 'Катя', 'Ваня', 'Нина', 'Гоша', 'Вера', 'Рома', 'Юля', 'Артём', 'Соня', 'Лёва', 'Маша', 'Костя', 'Зоя', 'Эрик', 'Ася'];
 
 const FEMALE = new Set(['Аня', 'Лиза', 'Оля', 'Саша', 'Катя', 'Нина', 'Вера', 'Юля', 'Соня', 'Маша', 'Зоя', 'Ася']);
 
@@ -72,6 +74,8 @@ export interface CupEntry {
   score: number;
   bot?: boolean;
   avatar?: number;
+  /** Кофейня участника (у ботов — кофейня-сосед). */
+  cafe?: string;
 }
 
 /** Боты группы: результаты от seed группы, разброс под лигу (в Бронзе ошибаются и медлят, в Бриллианте почти идеальны). */
@@ -79,6 +83,8 @@ export function cupBots(seed: number, league: number, n: number): CupEntry[] {
   const rnd = mulberry32(seed ^ 0x9e3779b9);
   const skill = [0.55, 0.65, 0.75, 0.85, 0.93][Math.max(0, Math.min(4, league))];
   const out: CupEntry[] = [];
+  const heroes = npcCupHeroes();
+  const used = new Set<string>();
   for (let k = 0; k < n; k++) {
     let score = 0;
     const s = Math.min(0.99, Math.max(0.2, skill + (rnd() - 0.5) * 0.3));
@@ -87,10 +93,11 @@ export function cupBots(seed: number, league: number, n: number): CupEntry[] {
       if (r < s) score += 1000 + Math.round(500 * Math.min(1, Math.max(0, s - 0.3 + (rnd() - 0.5) * 0.4)));
       else if (r < s + (1 - s) * 0.6) score += 200;
     }
-    const name = BOT_NAMES[Math.floor(rnd() * BOT_NAMES.length)];
-    // Аватары: нечётные — женские, чётные — мужские
-    const avatar = (FEMALE.has(name) ? 1 : 2) + 2 * Math.floor(rnd() * 6);
-    out.push({ id: `bot${k}`, name, score, bot: true, avatar });
+    // Соперники — герои кофеен-соседей (без повторов в группе)
+    let h = heroes[Math.floor(rnd() * heroes.length)];
+    for (let tries = 0; tries < 10 && used.has(h.name + h.cafe); tries++) h = heroes[Math.floor(rnd() * heroes.length)];
+    used.add(h.name + h.cafe);
+    out.push({ id: `bot${k}`, name: h.name, score, bot: true, avatar: h.avatar, cafe: h.cafe });
   }
   return out;
 }
