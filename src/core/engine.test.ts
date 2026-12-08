@@ -1239,3 +1239,30 @@ describe('аватар героя', () => {
     expect(getPlayer(s, 'b')!.avatar).toBe(7);
   });
 });
+
+describe('кофейни-соседи', () => {
+  it('30 уникальных, детерминированные; тройка недели держится около 4000–5000 очков', async () => {
+    const { npcProfiles, npcState, visibleNpcs, WORLD_EPOCH, npcGuests } = await import('./npc');
+    const ps = npcProfiles();
+    expect(ps.length).toBe(30);
+    expect(new Set(ps.map((p) => p.name)).size).toBe(30);
+    expect(new Set(ps.map((p) => p.code)).size).toBe(30);
+    const D = 24 * H;
+    const at = WORLD_EPOCH + 40 * D;
+    expect(npcState(ps[0], at)).toEqual(npcState(ps[0], at));
+    // Самый активный живой: ~8 смен в день по ~10,4 очка за гостя
+    const maxPlayerWeek = (level: number) => 8 * 7 * npcGuests(level) * 10.4;
+    for (const day of [21, 35, 60, 100, 150]) {
+      const t = WORLD_EPOCH + day * D;
+      const third = npcProfiles()
+        .map((p) => npcState(p, t).lastWeek.points)
+        .sort((a, b) => b - a)[2];
+      // Новичок на 1-м уровне в тройку не попадает, на 2-м (неделя 2–3) — попадает
+      expect(third).toBeGreaterThan(maxPlayerWeek(1));
+      expect(third).toBeLessThan(maxPlayerWeek(2));
+    }
+    // Уход: при 30 активных живых соседей не видно
+    expect(visibleNpcs(at, 30).length).toBe(0);
+    expect(visibleNpcs(at, 0).length).toBeGreaterThan(20);
+  });
+});
