@@ -506,9 +506,9 @@ export function App() {
                     ['work', isManager ? 'office:📋' : 'counter:☕', isManager ? t('tabOffice') : t('tabCounter'), lowN],
                     ['cafe', 'cafe:🏪', t('tabCafe'), 0],
                     ['home', 'home:🏠', t('tabHome'), 0],
-                    ['hero', 'hero:🧑‍🍳', t('tabHero'), heroBadge],
                     ['top', 'top:🏆', t('tabTop'), 0],
                     ['team', 'team:💬', t('tabTeam'), tBadge],
+                    ['hero', 'hero:🧑‍🍳', t('tabHero'), heroBadge],
                   ] as [Tab, string, string, number][]
                 ).map(([id, icon, label, badge]) => (
                   <button class={`tab-btn ${tab === id ? 'on' : ''}`} onClick={() => go(id)}>

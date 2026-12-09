@@ -285,8 +285,8 @@ export const ROOM_SLOTS: Record<RoomKind, DecorSlot[]> = {
 };
 
 export const ROOMS: Record<RoomKind, { name: L10n; icon: string }> = {
-  hall: { name: { ru: 'Комната отдыха', en: 'Break room' }, icon: '🛋️' },
-  kitchen: { name: { ru: 'Кухонный угол', en: 'Kitchenette' }, icon: '🍳' },
+  hall: { name: { ru: 'Комната отдыха (кофейня)', en: 'Break room (café)' }, icon: '🛋️' },
+  kitchen: { name: { ru: 'Кухня (кофейня)', en: 'Kitchen (café)' }, icon: '🍳' },
   bedroom: { name: { ru: 'Комната', en: 'Room' }, icon: '🛏️' },
 };
 
